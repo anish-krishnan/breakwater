@@ -13,7 +13,7 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as z:
             if not file.is_file() or 'xcuserdata' in file.parts or '__pycache__' in file.parts or file.name.startswith('.'):
                 continue
             z.write(file, file.relative_to(root))
-    for name in ('Breakwater.uproject','README.md','Config/DefaultGame.ini','Config/DefaultDeviceProfiles.ini','Config/Mac/MacEngine.ini','Config/DefaultInput.ini','Build/T_Sunset.tga'):
+    for name in ('Breakwater.uproject','README.md','DEVELOPMENT.md','Config/DefaultGame.ini','Config/DefaultDeviceProfiles.ini','Config/Mac/MacEngine.ini','Config/DefaultInput.ini','Build/T_Sunset.tga'):
         z.write(root / name,name)
     ini=(root/'Config/DefaultEngine.ini').read_text().split('[/Script/AndroidFileServerEditor.')[0]
     clean = [line.replace('com.anishkrishnan','com.example') for line in ini.splitlines()
