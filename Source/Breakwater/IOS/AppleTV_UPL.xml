@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <!-- Extend UE's generated scene manifest, preserving its single interactive
+       IOSSceneDelegate. Only the noninteractive role uses the TV delegate. -->
+  <iosPListUpdates>
+    <loopElements tag="dict">
+      <setBool result="bwAddTV" value="false"/>
+      <loopElements tag="$">
+        <setStringFromTagText result="bwKey" tag="$"/>
+        <setBoolIsEqual result="bwPrimary" arg1="$S(bwKey)" arg2="UIWindowSceneSessionRoleApplication"/>
+        <if condition="bwPrimary">
+          <true><setBool result="bwAddTV" value="true"/></true>
+        </if>
+        <setBoolIsEqual result="bwTV" arg1="$S(bwKey)" arg2="UIWindowSceneSessionRoleExternalDisplayNonInteractive"/>
+        <if condition="bwTV">
+          <true><setBool result="bwAddTV" value="false"/><break/></true>
+        </if>
+      </loopElements>
+      <if condition="bwAddTV">
+        <true>
+          <addElements tag="$">
+            <key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
+            <array>
+              <dict>
+                <key>UISceneConfigurationName</key>
+                <string>Breakwater Display</string>
+                <key>UISceneDelegateClassName</key>
+                <string>BWExternalScene</string>
+              </dict>
+            </array>
+          </addElements>
+        </true>
+      </if>
+    </loopElements>
+  </iosPListUpdates>
+</root>

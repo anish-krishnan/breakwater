@@ -1,0 +1,240 @@
+#pragma once
+#include "Commuter.h"
+
+// One batched mesh for footprints and contact occlusion under movable props.
+// All positions come from the simulation so the shading follows sliding objects.
+struct FBWFootprints {
+    UProceduralMeshComponent* Layer;
+    TArray<FVector> Vertices;
+    TArray<FColor> Colors;
+    TArray<int32> Index;
+    static constexpr int Sectors=12;
+    explicit FBWFootprints(AActor* Port,UMaterialInterface* Contact){
+        Layer=NewObject<UProceduralMeshComponent>(Port);
+        Layer->SetupAttachment(Port->GetRootComponent());
+        Layer->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Layer->SetCastShadow(false);
+        Layer->SetMaterial(0,Contact);
+        Layer->RegisterComponent();
+    }
+    void Spot(bw::Pose P,double Z,double Length,double Width,double Opacity){
+        int32 K=Vertices.Num();
+        Vertices.Emplace(P.x*100.,P.y*100.,Z*100.+1.35);
+        Colors.Emplace(0,0,0,uint8(Opacity*255));
+        const double C=std::cos(P.yaw),S=std::sin(P.yaw);
+        for(int j=0;j<Sectors;++j){
+            double angle=2*bw::pi*j/Sectors;
+            double X=Length*std::cos(angle),Y=Width*std::sin(angle);
+            Vertices.Emplace((P.x+X*C-Y*S)*100,(P.y+X*S+Y*C)*100,Z*100.+1.35);
+            Colors.Emplace(0,0,0,0);
+        }
+        if(!Layer->GetNumSections())for(int j=0;j<Sectors;j++)Index.Append({K,K+1+(j+1)%Sectors,K+1+j});
+    }
+    // Batch all underbodies in one draw. Project each sample onto the
+    // surface beneath it so a tire on a curb casts onto the raised paving.
+    void Underbody(bw::Pose pose,bool player){
+        const auto f=bw::physics::heading(pose),r=f.right(),center=bw::physics::at(pose);
+        const bool flat=std::abs(bw::lateral(pose.x,pose.y))<3.;
+        const auto base=Vertices.Num();
+        const bool create=!Layer->GetNumSections();
+        for(int i=0;i<=18;i++)for(int j=0;j<=12;j++){
+            const double x=(i-9.)/9.,y=(j-6.)/6.;
+            const auto point=center+f*(.07+x*(player?2.55:2.65))+r*(y*1.24);
+            const double z=flat?0.:bw::groundHeight(point.x,point.y);
+            const double edge=x*x*x*x+y*y*y*y;
+            const double weight=.78*bw::limit((1.-edge)*1.2,0.,1.);
+            Vertices.Emplace(point.x*100.,point.y*100.,z*100.+2.6);
+            Colors.Emplace(0,0,0,uint8(weight*255.));
+            if(create && i && j){
+                const int32 b=base+i*13+j,a=b-13;
+                Index.Append({a-1,b,b-1,a-1,a,b});
+            }
+        }
+        for(int k=0;k<4;++k){
+            const auto tire=bw::Drive::tirePatch(pose,k).center;
+            Spot({tire.x,tire.y,pose.yaw},bw::groundHeight(tire.x,tire.y)+.01,.345,player?.237:.20,.76);
+        }
+    }
+    void Refresh(const bw::Drive& Sim,const TArray<FVector>& Guests,const bw::PlayerGait& Driver){
+        Vertices.Reset();Colors.Reset();
+        Underbody(Sim.car,!Sim.vehicleId(0));
+        for(int i=0;i<6;++i)Underbody(Sim.trafficPose(i),!Sim.vehicleId(i+1));
+        for(int i=0;i<16;i++){
+            const auto G=bw::personGait(Sim,i);
+            const double fall=Sim.people[i].fall;
+            Spot(G.root,G.ground,.54,.38,.67*fall*fall);
+            // Keep the batch index count constant when the wrist lifts.
+            if(bw::walkerLook(i)==3){
+                const auto Hand=G.plant?bw::plantedPalm(G):bw::V(G.root.x,G.root.y,1.);
+                const double Z=bw::groundHeight(Hand.x,Hand.y);
+                const double Weight=bw::limit(1.-(Hand.z-Z)/.18,0.,1.);
+                Spot({Hand.x,Hand.y,G.root.yaw+bw::turn},Z,.18,.105,.78*Weight);
+            }
+            for(int k=0;k<2;k++){
+                const auto Foot=bw::personFoot(G,k);
+                bw::Pose Q{Foot.x,Foot.y,G.root.yaw};
+                const double Z=G.ground;
+                Spot(Q,Z,.29,.134,.60*bw::limit(1.-(Foot.z-Z)*10,.19,1.));
+            }
+        }
+        // Fixed topology, including the dismounted motorist pool.
+        for(int i=16;i<bw::Drive::maxPeople;i++){
+            const bool Active=i<Sim.peopleCount();
+            const auto G=Active?bw::personGait(Sim,i):bw::Gait{};
+            for(int k=0;k<2;k++){
+                const auto Sole=bw::personFoot(G,k);
+                Spot({Sole.x,Sole.y,G.root.yaw},G.ground,.28,.13,Active?.55:0.);
+            }
+        }
+        // Keep both shoe slots in the batch even while seated. The contact
+        // follows the planted sole and fades on toe-off and in flight.
+        for(const auto& Sole:Driver.soles){
+            const auto P=Sole.anchor;
+            const auto Z=bw::OnFoot::floorAt(P);
+            const double Lift=bw::limit(Sole.lift*7.,0.,1.);
+            Spot({P.x,P.y,Sole.yaw},Z,.255+.065*Lift,.123+.05*Lift,
+                 Sim.parked?.64*(1.-Lift):0.);
+        }
+        for(const auto& G:Guests)Spot({G.X,G.Y,0},G.Z,.46,.46,.49);
+        for(size_t i=0;i<bw::streetObjects().size();++i){
+            const auto& O=Sim.props[i];
+            auto P=O.pose;
+            const double Tilt=std::sin(O.tilt);
+            P.yaw+=O.fallAxis;
+            if(O.halfHeight>0.){
+                Spot(P,O.elevation,.42,.42+.25*Tilt,.64/(1.+9*O.lift));
+                continue;
+            }
+            P.x-=.32*std::sin(P.yaw)*Tilt;
+            P.y+=.32*std::cos(P.yaw)*Tilt;
+            Spot(P,O.elevation,O.radius*1.48,O.radius*1.30+.33*Tilt,.64/(1.+9*O.lift));
+        }
+        if(!Layer->GetNumSections())Layer->CreateMeshSection(0,Vertices,Index,{}, {},Colors,{},false);
+        else Layer->UpdateMeshSection(0,Vertices,{}, {},Colors,{});
+    }
+};
+
+// Paint, glass, bumpers and lamps share rest coordinates. Only touch the
+// render buffers on damage, lamp or occupancy transitions, including Reset.
+struct FBWTraffic {
+    struct FSurface {
+        UProceduralMeshComponent* Part;
+        TArray<bw::V> Rest,Normals;
+    };
+    TArray<FSurface> Parts;
+    TArray<bw::RGB> LampGroups;
+    TArray<FVector2D> LampUV;
+    bool BrakeLit=false,HazardLit=false;
+    bool Tall=false,Seated=true,Player=false;
+    int32 SeatStart=0;
+    double Last[4]={};
+    void Add(AActor* Car,const bw::Mesh& M,UMaterialInterface* Material,bool Gloss=false,double Emission=0.){
+        check(!M.data.empty());
+        FSurface& Surface=Parts.AddDefaulted_GetRef();
+        Surface.Part=Upload(Car,M,Material,Emission);
+        Surface.Rest.Reserve(int32(M.data.size()));
+        if(Gloss){
+            Surface.Normals.Reserve(int32(M.data.size()));
+            for(const auto& V:M.data)Surface.Normals.Add(V.n);
+        }
+        for(const auto& V:M.data)Surface.Rest.Add(V.pos);
+    }
+    FBWTraffic(AActor* Car,int Style,bw::RGB Tint,UMaterialInterface* Mat,UMaterialInterface* Finish,UMaterialInterface* Glass){
+        bw::Mesh Shell,Panes,Lights,Paint,Trim,Driver;
+        Tall=Style==1;
+        bw::commuter(Style,Tint,Shell,Panes,Lights,&Driver);
+        for(const auto& V:Shell.data){
+            bool Coated=V.rgb==Tint || V.rgb==0xb6c0c5 || V.rgb==0x58646f;
+            (Coated?Paint:Trim).data.push_back(V);
+        }
+        SeatStart=int32(Trim.data.size());
+        Trim.data.insert(Trim.data.end(),Driver.data.begin(),Driver.data.end());
+        Add(Car,Paint,Finish,true);
+        Add(Car,Trim,Mat);
+        Add(Car,Panes,Glass,true);
+        Add(Car,Lights,Mat,false,2.7);
+        for(const auto& V:Lights.data)LampGroups.Add(V.rgb);
+        Parts.Last().Part->SetCastShadow(false);
+    }
+    int Revision=0;
+    void Update(const double* D,const bw::PanelDamage& Map,bool Brake,bool Hazard,bool Occupied=true,bool IsPlayer=false){
+        double Delta=0;
+        for(int i=0;i<4;i++)Delta=FMath::Max(Delta,std::abs(Last[i]-D[i]));
+        const bool Bent=Delta>=.005 || Map.revision!=Revision ||
+            (Delta>0 && D[0]+D[1]+D[2]+D[3]==0.);
+        Revision=Map.revision;
+        const bool ChangeDriver=Occupied && IsPlayer!=Player;
+        const bool ChangeSeat=ChangeDriver || Occupied!=Seated;
+        const bool Switch=BrakeLit!=Brake || HazardLit!=Hazard || LampUV.IsEmpty() || Occupied!=Seated;
+        if(!Bent && !Switch && !ChangeSeat)return;
+        Seated=Occupied;
+        if(Bent)FMemory::Memcpy(Last,D,sizeof(Last));
+        if(Switch){
+            BrakeLit=Brake;
+            HazardLit=Hazard;
+            LampUV.Reset(LampGroups.Num());
+            for(auto Group:LampGroups)
+                LampUV.Emplace(.73,bw::motorcoach::intensity(Group,Brake,Hazard,Occupied));
+        }
+        TArray<FVector> P,N;
+        for(auto& Surface:Parts){
+            const bool Lamps=&Surface==&Parts.Last();
+            const bool Trim=&Surface==&Parts[1];
+            if(!Bent && !(Lamps && Switch) && !(Trim && ChangeSeat))continue;
+            TArray<FColor> Colors;
+            if(Trim && ChangeDriver){
+                Player=IsPlayer;
+                const auto Figure=bw::motorcoach::occupant(Tall,Player);
+                check(SeatStart+int32(Figure.data.size())==Surface.Rest.Num());
+                const auto& Buffer=Surface.Part->GetProcMeshSection(0)->ProcVertexBuffer;
+                Colors.Reserve(Buffer.Num());
+                for(int32 I=0;I<SeatStart;I++)Colors.Add(Buffer[I].Color);
+                for(const auto& V:Figure.data){
+                    Surface.Rest[Colors.Num()]=V.pos;
+                    const FColor Tint(uint8(V.rgb>>16),uint8(V.rgb>>8),uint8(V.rgb));
+                    Colors.Add(FLinearColor::FromSRGBColor(Tint).ToFColor(false));
+                }
+            }
+            P.Reset(Surface.Rest.Num());
+            N.Reset(Surface.Normals.Num());
+            for(int32 I=0;I<Surface.Rest.Num();I++){
+                // Collapse only the unoccupied figure. The trim, seats and
+                // steering wheel retain their positions, even after a crash.
+                if(Trim && !Seated && I>=SeatStart){P.Emplace(0.,0.,65.);continue;}
+                const auto Rest=Surface.Rest[I];
+                const auto Point=bw::crush(Rest,Last,&Map);
+                P.Add(WorldPoint(Point));
+                if(!Surface.Normals.IsEmpty()){
+                    const auto Normal=bw::motorcoach::bentNormal(Rest,Surface.Normals[I],Point,Last,Map);
+                    N.Emplace(Normal.x,Normal.y,Normal.z);
+                }
+            }
+            if(Lamps)Surface.Part->UpdateMeshSection(0,P,{},LampUV,{},{});
+            else Surface.Part->UpdateMeshSection(0,P,N,{},Colors,{});
+        }
+    }
+};
+
+namespace bw {
+// A stamped metal frame, registration tabs, raised lettering and fasteners.
+// Kept in the lighting mesh so everything follows the same rear crush field.
+inline void registration(Mesh& m){
+    constexpr RGB frame=0x17202a,silver=0x8e9598,ink=0x142e47,ceramic=0xd3d4c5;
+    m.box({-2.236,0,.496},.094,.393,.191,frame);
+    m.box({-2.285,0,.496},.009,.37,.171,silver);
+    m.box({-2.292,0,.496},.007,.355,.156,ceramic);
+    m.box({-2.298,0,.555},.004,.352,.029,0x08768a);
+    m.box({-2.301,.14,.555},.004,.046,.021,0xf39936);
+    for(int k:{-1,1})for(int j:{-1,1})
+        m.pole({-2.296,k*.16,.493+j*.047},{-2.302,k*.16,.493+j*.047},.005,frame,6);
+    for(int k=0;k<3;k++)port_arch::letter(m,{-2.3,-.119+k*.045,.481},{0,1,0},.066,"BAY"[k],ink);
+    constexpr unsigned digits[]={0x5b,0x66,0x07};
+    for(int i=0;i<3;i++)for(int q=0;q<7;q++)if(digits[i]&(1u<<q)){
+        const bool bar=q==0||q==3||q==6;
+        const double y=.034+i*.045+(bar?0.:(q==1||q==2?.014:-.014));
+        const double z=.481+(bar?(q==0?.031:q==3?-.031:0.):(q==1||q==5?.0155:-.0155));
+        m.box({-2.301,y,z},.004,bar?.032:.007,bar?.007:.032,ink);
+    }
+    m.pole({-2.297,0,.481},{-2.303,0,.481},.006,0xbd6339,8);
+}
+}

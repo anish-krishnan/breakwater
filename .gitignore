@@ -1,0 +1,28 @@
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+BuildOutput/
+.DS_Store
+xcuserdata/
+*.xcworkspace/
+
+# Local Unreal and Xcode output, template content and imported assets
+/Build/IOS/
+/Content/Building/
+/Content/Vehicles/
+/Content/Materials/
+/Content/Developers/
+/Content/Collections/
+*.textClipping
+__pycache__/
+*.pyc
+*.ipa
+*.mobileprovision
+*.p12
+*.p8
+*.pem
+.env
+.env.*
+# Unreal stores local signing settings and a file server token here.
+/Config/DefaultEngine.ini

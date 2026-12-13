@@ -1,0 +1,24 @@
+// !$*UTF8*$!
+{
+archiveVersion = 1;
+classes = {};
+objectVersion = 56;
+objects = {
+ AB0000000000000000000001 = {isa = PBXProject; attributes = {LastUpgradeCheck = 2700;}; buildConfigurationList = AB0000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en,Base); mainGroup = AB0000000000000000000003; productRefGroup = AB0000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (AB0000000000000000000005,); };
+ AB0000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (AB0000000000000000000006,AB0000000000000000000007,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+ AB0000000000000000000003 = {isa = PBXGroup; children = (AB0000000000000000000008,AB0000000000000000000004,); sourceTree = "<group>"; };
+ AB0000000000000000000004 = {isa = PBXGroup; children = (AB0000000000000000000009,); name = Products; sourceTree = "<group>"; };
+ AB0000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = AB000000000000000000000A; buildPhases = (AB000000000000000000000B,AB000000000000000000000C,); buildRules = (); dependencies = (); name = BreakwaterPreview; productName = BreakwaterPreview; productReference = AB0000000000000000000009; productType = "com.apple.product-type.application"; };
+ AB0000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; CLANG_CXX_LANGUAGE_STANDARD = "c++17"; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; GCC_OPTIMIZATION_LEVEL = 0; }; name = Debug; };
+ AB0000000000000000000007 = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; CLANG_CXX_LANGUAGE_STANDARD = "c++17"; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; GCC_OPTIMIZATION_LEVEL = 2; }; name = Release; };
+ AB0000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = Preview.mm; sourceTree = "<group>"; };
+ AB0000000000000000000009 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = BreakwaterPreview.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ AB000000000000000000000A = {isa = XCConfigurationList; buildConfigurations = (AB000000000000000000000D,AB000000000000000000000E,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+ AB000000000000000000000B = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB000000000000000000000F,); runOnlyForDeploymentPostprocessing = 0; };
+ AB000000000000000000000C = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+ AB000000000000000000000D = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; INFOPLIST_FILE = Info.plist; PRODUCT_BUNDLE_IDENTIFIER = com.anishkrishnan.breakwater.preview; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = 1; OTHER_LDFLAGS = ("-framework",UIKit,"-framework",SceneKit,"-framework",QuartzCore,);}; name = Debug; };
+ AB000000000000000000000E = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; INFOPLIST_FILE = Info.plist; PRODUCT_BUNDLE_IDENTIFIER = com.anishkrishnan.breakwater.preview; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = 1; OTHER_LDFLAGS = ("-framework",UIKit,"-framework",SceneKit,"-framework",QuartzCore,);}; name = Release; };
+ AB000000000000000000000F = {isa = PBXBuildFile; fileRef = AB0000000000000000000008; };
+};
+rootObject = AB0000000000000000000001;
+}
