@@ -21,7 +21,7 @@ struct TouchInput {
     double steer=0, pedal=0;
     double forward=0, strafe=0, panYaw=0, panPitch=0;
     bool panning=false, reset=false, option=false, portrait=false, vehicle=false, run=false;
-    bool talk=false, punch=false;
+    bool talk=false, punch=false, quality=false;
 };
 
 // Both render paths and the input sampler share the same thumb arc. Convert
@@ -136,6 +136,7 @@ public:
             // Fingers crossing the centerline stay with their original control.
             const double x=f[i].x,y=f[i].y;
             if(y<.19){
+                if(replay && std::abs(x-.62)<.085){out.quality=true;continue;}
                 if(std::abs(x-.867)<.105){out.option=true;continue;}
                 if(!replay && std::abs(x-.133)<.105){out.reset=true;continue;}
                 if(!replay && !walking && std::abs(x-.38)<.105){out.portrait=true;continue;}

@@ -55,6 +55,66 @@ inline void blade(Mesh& m,V root,V span,V rise,V axis,double width,RGB hue,doubl
         }
     }
 }
+// Open some sectors of the cast grating for underplanting. The walking
+// surface outside the ring stays clear, with only leaf tips over the curb.
+inline void palmBed(Mesh& leaves,V center,int index,double phase){
+    Random rng(index+2183);
+    const V up(0,0,1);
+    const bool avenue=index<7;
+    constexpr RGB sage[]={0x407365,0x708953,0x5a8258,0x88a368,0x517864};
+    for(int clump=0;clump<(avenue?4:3);++clump){
+        double az=phase+(clump-1.5)*.67+.076*rng.signedUnit();
+        V out(std::cos(az),std::sin(az),0),across(-out.y,out.x,0);
+        V root=center+out*(.394+.033*rng.signedUnit());
+        double size=(clump==1?1.11:.74)+.18*rng.signedUnit();
+        // A low rosette. Leaf bases are broad and shaded. The two folded
+        // faces lighten towards the tip and separate at different angles.
+        for(int k=0;k<10;k++){
+            const double a=k*2.4+az, age=k/10.;
+            V d(std::cos(a),std::sin(a),0),side(-d.y,d.x,0);
+            V span=(d*.78+out*.36)*((.31-.21*age)*size);
+            V fold=root+span*.47+up*(size*(.16+.073*age));
+            V tip=root+span+up*(size*(.076+.39*age+.068*rng.signedUnit()));
+            V mid=fold-up*(.033*size), w=side*(size*(.055+.016*rng.next()));
+            RGB hue=sage[(clump+k)%5];
+            for(int sign:{-1,1}){
+                V edge=fold+w*sign;
+                V normal=(tip-root).cross(edge-mid).unit()*sign;
+                Vertex start{root,normal,tint(hue,.45)},rim{edge,normal,tint(hue,1.28)},
+                       rib{mid,normal,tint(hue,.90)},end{tip,normal,tint(hue,1.17)};
+                if(sign>0)leaves.data.insert(leaves.data.end(),{start,rib,rim,rib,end,rim});
+                else leaves.data.insert(leaves.data.end(),{start,rim,rib,rib,rim,end});
+            }
+        }
+        if(!avenue || clump==0 || clump==3)continue;
+        // Dwarf palmetto blades have a pleated, joined inner fan. Each
+        // segment splits into its own flexible finger at the outer edge.
+        for(int fan=0;fan<3;++fan){
+            double yaw=az+(fan-1)*1.08+.31*rng.signedUnit();
+            V d(std::cos(yaw),std::sin(yaw),0),side(-d.y,d.x,0);
+            double lift=.48+.35*fan+.15*rng.signedUnit();
+            V reach=d*std::cos(lift)+up*std::sin(lift);
+            V front=d*std::sin(lift)-up*std::cos(lift);
+            V head=root+(up*(.21+.23*lift)+d*(.22-.085*lift))*size;
+            leaves.quad(root-across*.018,root+across*.018,head+side*.009,head-side*.009,0x807932);
+            RGB leaf=fan==1?0x718f3d:fan==2?0x899e49:0x486e41;
+            auto ray=[&](double j){
+                double ang=(j-5.5)*.21;
+                return (reach*std::cos(ang)+side*std::sin(ang))*size;
+            };
+            for(int j=0;j<11;++j){
+                V a=head+ray(j)*.235,b=head+ray(j+1)*.235;
+                V ridge=head+ray(j+.5)*.256+front*(size*.023);
+                V tip=head+ray(j+.5)*(.356+.084*rng.next())-up*(size*.077*rng.next());
+                RGB light=tint(leaf,1.17+.17*rng.next());
+                leaves.tri(head,ridge,a,tint(leaf,.82));
+                leaves.tri(head,b,ridge,leaf);
+                leaves.tri(a,ridge,tip,leaf);
+                leaves.tri(ridge,b,tip,light);
+            }
+        }
+    }
+}
 }
 
 // Bird of paradise. Oblong blades rise from a basal fan. The boat-shaped
@@ -131,15 +191,20 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
         const double a=2*pi*n/sides;
         return V(x+r*std::cos(a),y+r*std::sin(a),h);
     };
+    // The sixth well backs onto the bench at 112 m. Keep its full grate.
+    const bool planted=j<7 ? j!=5 : j%4==1;
+    const int bedStart=(j+11)*7%sides;
     for(int n=0;n<sides;n++){
         leaves.tri({x,y,.141},circle(n,.53,.141),circle(n+1,.53,.141),0x30271c);
-        leaves.quad(circle(n,.307,.155),circle(n,.527,.155),circle(n+1,.527,.155),circle(n+1,.307,.155),0x433f32);
         leaves.quad(circle(n,.53,.138),circle(n,.551,.165),circle(n+1,.551,.165),circle(n+1,.53,.138),0x64645a);
         leaves.quad(circle(n,.55,.165),circle(n,.572,.12),circle(n+1,.572,.12),circle(n+1,.55,.165),0x4e4d43);
+        if(planted && (n+sides-bedStart)%sides<5)continue;
+        leaves.quad(circle(n,.307,.155),circle(n,.527,.155),circle(n+1,.527,.155),circle(n+1,.307,.155),0x433f32);
         for(double t:{.11,.61})
             leaves.quad(circle(n+t,.374,.161),circle(n+t,.492,.161),
                         circle(n+t+.24,.492,.161),circle(n+t+.24,.374,.161),0x211e19);
     }
+    if(planted)flora::palmBed(leaves,{x,y,.141},j,2*pi*(bedStart+2.5)/sides);
     Vertex last[sides],now[sides];
     // Each leaf scar passes through a narrow dark recess into a pale lip.
     // Vary spacing and pitch independently of the bend in the trunk.

@@ -1,5 +1,6 @@
 #pragma once
 #include "Street.h"
+#include "WaterfrontLandmarks.h"
 
 namespace bw {
 // The opposite shores use local coordinates. +X runs along the sea wall,
@@ -543,10 +544,12 @@ inline void coast(Mesh& solid,Mesh& glow,Mesh& panes){
         if(district==0){
             steps(41,-47,11);
             terminal(42,-1);
+            waterfront::clockHouse(solid,glow,panes,at(8,-1,0),yaw);
         }else if(district==2){
             steps(-9,-38,8);
         }else if(district==1){
             terminal(14,-1);
+            waterfront::terraces(solid,glow,panes,at(-32,-106,0),yaw);
         }
         if(district==0){
             needle(30,-132,102);

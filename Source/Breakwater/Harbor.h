@@ -10,6 +10,8 @@
 #include "DrivingControls.h"
 #include "Encounters.h"
 #include "PlayerGait.h"
+#include "LightProbes.h"
+#include "PhoneQuality.h"
 #include "Harbor.generated.h"
 
 class UProceduralMeshComponent;
@@ -32,6 +34,7 @@ public:
     virtual void Tick(float Seconds) override;
     bw::Drive Drive;
     bw::Timing Stats;
+    bw::PhoneQuality Quality;
     bw::TouchDrive Touch;
     bw::OnFoot Foot;
     int Portrait=-1;
@@ -41,6 +44,8 @@ public:
     bw::Encounters Actions;
     bool ReviewTouchHUD=false;
 private:
+    bw::LightProbes Probes;
+    void ApplyQuality();
     bw::Clock Timer;
     bool TVInput=false;
     bw::PlayerGait DriverMotion;

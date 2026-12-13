@@ -1,6 +1,7 @@
 // Standalone deterministic diffuse visibility and color bleed baker.
 // All wrapping, geometry and normals come from the game in metre coordinates.
 #include "PortLight.h"
+#include "LightProbes.h"
 #include "FacadeDetail.h"
 #include "Runoff.h"
 #include <array>
@@ -170,15 +171,19 @@ void gatherLights(){
     }
     printf("%zu local area light samples\n",grid.size());
 }
-V practicals(const LightGrid& grid,V p,V n){
+V practicals(const LightGrid& grid,V p,V n,bool spherical=false){
     const auto found=grid.find(cell(p,.25));
     if(found==grid.end())return {};
     V energy;
     for(const auto& l:found->second){
         V delta=l.pos-p;
-        float d2=dot(delta,delta),cosine=dot(n,delta);
-        if(d2>=16 || cosine<=0)continue;
+        float d2=dot(delta,delta);
+        if(d2>=16 || d2<1.e-8f)continue;
         float d=std::sqrt(d2),fade=1-d2/16;
+        // For an actor probe there is no fixed surface normal. Average the
+        // projected emitter over a rounded, vertically oriented subject.
+        float cosine=spherical?(.43f*d+.14f*std::max(delta.z,0.f)):dot(n,delta);
+        if(cosine<=0)continue;
         // A finite emitter footprint regularizes the near field. Compare
         // occluder distance only up to the visible shell of a globe or strip.
         V flux=l.flux*(1.52*cosine*fade*fade/(d*(d2+.085+.68*l.area)));
@@ -201,6 +206,26 @@ V environment(V d){
     return V(.86,.90,.96)+V(-.12,.09,.36)*sky
            +V(-.27,-.37,-.49)*ground+V(.83,.37,.075)*(lobe*lobe);
 }
+V blockedLight(const Ray& ray,V sky,float range){
+    V p=ray.origin,d=ray.dir;
+    const auto& t=faces[ray.index];
+    V normal=t.a.cross(t.b).unit();
+    if(dot(normal,d)>0)normal=normal*(-1.);
+    V albedo=color(t.rgb);
+    V returned=V(.21,.235,.28)*(.83+.36*normal.z);
+    // One diffuse bounce from an actually sunlit neighbour. A second
+    // visibility ray prevents warm light coming through roofs and walls.
+    float incidence=dot(normal,sun);
+    if(incidence>.04 && !t.emissive){
+        Ray shadow(p+d*ray.dist+normal*.015,sun,85);
+        shadow.trace();
+        if(shadow.index<0)returned=returned+V(1.1,.76,.44)*incidence;
+    }
+    returned=mul(returned,mul(albedo,albedo));
+    float t0=ray.dist/range;
+    float weight=(1-t0*t0)/(1+1.42f*t0);
+    return (sky-returned)*weight;
+}
 V indirect(V p,V n,const std::vector<V>& basis,float range,float strength){
     V x=n.cross(std::abs(n.z)<.9?V(0,0,1):V(1,0,0)).unit(),y=n.cross(x);
     V reference,loss;
@@ -211,23 +236,7 @@ V indirect(V p,V n,const std::vector<V>& basis,float range,float strength){
         Ray ray(p,d,range);
         ray.trace();
         if(ray.index<0)continue;
-        const auto& t=faces[ray.index];
-        V normal=t.a.cross(t.b).unit();
-        if(dot(normal,d)>0)normal=normal*(-1.);
-        V albedo=color(t.rgb);
-        V returned=V(.21,.235,.28)*(.83+.36*normal.z);
-        // One diffuse bounce from an actually sunlit neighbour. A second
-        // visibility ray prevents warm light coming through roofs and walls.
-        float incidence=dot(normal,sun);
-        if(incidence>.04 && !t.emissive){
-            Ray shadow(p+d*ray.dist+normal*.015,sun,85);
-            shadow.trace();
-            if(shadow.index<0)returned=returned+V(1.1,.76,.44)*incidence;
-        }
-        returned=mul(returned,mul(albedo,albedo));
-        float t0=ray.dist/range;
-        float weight=(1-t0*t0)/(1+1.42f*t0);
-        loss=loss+(sky-returned)*weight;
+        loss=loss+blockedLight(ray,sky,range);
     }
     V blocked(loss.x/reference.x,loss.y/reference.y,loss.z/reference.z);
     return V(1,1,1)-blocked*strength+practicals(lights,p,n);
@@ -324,6 +333,7 @@ void panorama(bool bay=false){
     out.write(reinterpret_cast<const char*>(img.data()),img.size()*3);
     if(!out)std::abort();
 }
+#include "ActorLight.inl"
 #include "StreetLight.inl"
 }
 int main(int argc,char** argv){
@@ -352,6 +362,8 @@ int main(int argc,char** argv){
     bakeStreet();
     if(roadOnly)return 0;
     gatherLights();
+    bakeActors();
+    bakeStreet(true);
     printf("Scene: %zu triangles, %zu BVH nodes\n",faces.size(),tree.size());
     panorama();
     bake("Island",island,36,4.7f,.73f);

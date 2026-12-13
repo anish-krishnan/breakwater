@@ -3,7 +3,7 @@ from pathlib import Path
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-out = root / 'BuildOutput' / 'Breakwater-GoldenHour-source.zip'
+out = root / 'BuildOutput' / 'Breakwater-Waterfront-source.zip'
 out.parent.mkdir(exist_ok=True)
 include = ('Source', 'Scripts', 'Tests', 'Preview', 'Content/Python', 'Content/Crowd',
            'Build/Surfaces', 'Build/Crowd', 'Build/Lighting', 'Content/Lighting')
@@ -34,11 +34,14 @@ with zipfile.ZipFile(out) as z:
                  "Scripts/Groom.cpp","Tests/ComplexionTests.cpp","Content/Lighting/Hardware.bwl"):
         assert z.getinfo(item).file_size > 0
     assert sum(x.endswith('.bwl') for x in z.namelist())==8
+    assert z.getinfo("Build/Crowd/T_Cornea.tga").file_size==18+256*128*3
+    assert z.getinfo("Content/Lighting/Actors.bwp").file_size==580697
+    assert z.getinfo("Build/Lighting/T_CarSky.tga").file_size>0
     assert sum(x.endswith('.bwc') for x in z.namelist())==6
     for i in range(6):
         for suffix in ('', '_N', '_ORM'):
             assert z.getinfo(f'Build/Crowd/T_Walker{i}{suffix}.jpg').file_size > 0
-    assert len([x for x in z.namelist() if x.startswith('Build/Surfaces/')])==22
+    assert len([x for x in z.namelist() if x.startswith('Build/Surfaces/')])==25
     assert z.getinfo("Build/Lighting/T_Depressions.tga").file_size==18+2048*512*3
     assert z.getinfo("Build/Lighting/T_StreetSky.tga").file_size==18+2048*1024*3
     print(out.name,len(z.namelist()),'files',out.stat().st_size,'bytes. CRC verified.')

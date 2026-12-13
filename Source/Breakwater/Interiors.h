@@ -2,6 +2,45 @@
 #include "Street.h"
 
 namespace bw::port_arch {
+// Packed roughness selects a satin or linen surface, separate from stucco.
+inline bool isTextile(RGB hue){
+    return (hue>>24)==0xe0 || (hue>>24)==0xe1 || hue==0xdde9d2b8;
+}
+constexpr RGB linen=0xe0faf1e6, piping=0xe1f4eadd;
+constexpr RGB textiles[]={0xe0537776,0xe09b5039,0xe0b58e55,0xe0405d72};
+
+// Tufted cushion with a hem, pinched corners and continuous normals. Circles
+// raised to a fractional power round the corners of each horizontal band.
+inline void pillow(Mesh& m,V base,V a,V b,V c,RGB tint,int segments=12){
+    struct Surface{V p,n;};
+    auto band=[&](int j,int layer){
+        double t=(j+.5)*2*pi/segments;
+        double u=std::cos(t),v=std::sin(t);
+        double dx=std::copysign(std::pow(std::abs(u),.46),u);
+        double dy=std::copysign(std::pow(std::abs(v),.51),v);
+        double r=layer==0?.69:layer==1?.98:layer==2?1.:.77;
+        double lift=layer==0?-.85:layer==1?-.19:layer==2?.02:.84;
+        V n=(a.unit()*(u*u*u)+b.unit()*(v*v*v)).unit();
+        const V z=c.unit();
+        n=(n+z*(layer==0?-3.:layer==1?-.41:layer==2?.31:3.3)).unit();
+        return Surface{base+a*(dx*r)+b*(dy*r)+c*(lift-.19*std::abs(dx*dy)),n};
+    };
+    auto face=[&](Surface x,Surface y,Surface z,RGB col){
+        for(auto pt:{x,y,z})m.data.push_back({pt.p,pt.n,col});
+    };
+    for(int j=0;j<segments;j++){
+        Surface l=band(j,0),r=band(j+1,0);
+        face(r,l,{base-c,c.unit()*-1.},tint);
+        for(int k=1;k<=3;k++){
+            Surface s=band(j+1,k),t=band(j,k);
+            RGB colour=k==2?piping:tint;
+            face(l,r,s,colour);face(l,s,t,colour);
+            l=t;r=s;
+        }
+        face(l,r,{base+c,c.unit()},tint);
+    }
+}
+
 // Coordinates are relative to the window centre. The opaque shell is also
 // used by the light baker. Only the optional outer sheet is drawn separately.
 inline void room(Mesh& m, Mesh& glow, Mesh* glasswork, V centre, double sign,
@@ -17,7 +56,6 @@ inline void room(Mesh& m, Mesh& glow, Mesh* glasswork, V centre, double sign,
         m.box(p(x,y,z),sx,sy,sz,ink);
     };
     constexpr RGB oak=0x906447,walnut=0x563b34,brass=0xb38953,iron=0x313036;
-    const RGB textiles[]={0x527572,0x994633,0xb8904f,0x4a596a};
     const RGB fabric=textiles[serial%4];
     const bool suite=width>2.7;
     const bool study=!suite && serial%3==0;
@@ -78,28 +116,36 @@ inline void room(Mesh& m, Mesh& glow, Mesh* glasswork, V centre, double sign,
     // Low furniture also casts silhouettes onto bright wall washes.
     if(suite){
         box(0,-2.472,-h+.578,width*.85,.127,1.156,walnut);
-        box(0,-1.573,-h+.235,1.631,1.873,.47,oak);
-        box(0,-1.563,-h+.567,1.712,1.909,.214,0xeee2c9);
-        // A woven runner drapes down both sides. The cushions are pinched
-        // at the gusset and swell towards the centre, with a slight lean.
-        box(0,-.929,-h+.686,1.731,.467,.027,fabric);
+        box(0,-1.573,-h+.235,1.591,1.873,.47,oak);
+        box(0,-1.563,-h+.539,1.628,1.879,.164,0xdde9d2b8);
+        // Fold the mattress cover over three edges, allowing the blanket to
+        // lie on top with a narrow contrast stripe, slightly off square.
+        constexpr double cols[]={-.902,-.855,-.771,-.421,-.113,.283,.712,.841,.895};
+        constexpr double drop[]={-.314,-.056,0,0,0,0,0,-.053,-.296};
+        constexpr double rows[]={-2.393,-1.754,-1.644,-1.186,-1.14,-.821,-.783,-.651,-.587,-.548};
+        auto duvet=[&](int i,int j){
+            double a=cols[i],b=rows[j];
+            double ripple=.012*std::sin(11*a+4*b+serial)+.009*std::sin(6*a-8*b);
+            double rise=j==1?.053:j==8?-.067:j==9?-.322:0;
+            return p(a+.01*std::cos(5*b+serial),b+.014*a,-h+.697+drop[i]+rise+ripple);
+        };
+        for(int j=0;j<9;j++)for(int i=0;i<8;i++){
+            RGB color=j==4?fabric:j==3 || j==5?0xdde9d2b8:linen;
+            m.quad(duvet(i,j),duvet(i+1,j),duvet(i+1,j+1),duvet(i,j+1),color);
+        }
         for(int k:{-1,1}){
-            V a0=p(k*.8655,-1.1625,-h+.686),b0=a0+out*.467;
-            if(k<0)std::swap(a0,b0);
-            m.quad(a0-up*.255,b0-up*.255,b0,a0,fabric);
-            const V centreP=p(k*.403,-2.165,-h+.803);
-            auto skin=[&](int j,double side){
-                const double a=pi*(j+.5)/4.;
-                const double dx=std::clamp(1.28*std::cos(a),-1.,1.);
-                const double dy=std::clamp(1.28*std::sin(a),-1.,1.);
-                return centreP+axis*(dx*.382)+out*(dy*.206-.018*k*dx)
-                       +up*(.026*side-.064*dy-.014*std::abs(dx*dy));
-            };
-            for(int j=0;j<8;++j){
-                V a=skin(j,-1.),b=skin(j+1,-1.),c=skin(j+1,1.),d=skin(j,1.);
-                m.quad(a,b,c,d,0xd7c6aa);
-                m.tri(d,c,centreP+up*.147,0xf8ecda);
-                m.tri(b,a,centreP-up*.126,0xd7c6aa);
+            V normal=(up*.93+out*.37).unit();
+            pillow(m,p(k*.403,-2.123,-h+.828),axis*.378+out*(k*.024),
+                    (out*.93-up*.37)*.251,normal*.13,linen);
+            if(k==hand){
+                // Floating drawer with a pair of hardbacks and a reading light.
+                const double u=k*1.198;
+                box(u,-2.138,-h+.507,.481,.471,.193,walnut);
+                box(u,-1.895,-h+.497,.161,.02,.022,brass);
+                for(int j=0;j<2;j++)
+                    box(u+.018*j,-2.043,-h+.629+.05*j,.233,.156,.05,j?0xeacda1:0x295955);
+                box(u,-2.311,-h+.773,.037,.032,.348,brass);
+                glow.pole(p(u,-2.278,-h+.887),p(u,-2.278,-h+1.068),.124,0xdc9856,8);
             }
         }
     }else{
@@ -116,11 +162,16 @@ inline void room(Mesh& m, Mesh& glow, Mesh* glasswork, V centre, double sign,
     // The lower face matters most from the driver's low viewing angle.
     const double x=hand*w*.38,y=-.79-(serial%3)*.268,z=h*.277,r=study?.193:.244;
     box(x,y,(z+h)*.5,.018,.018,h-z,iron);
+    const int sides=suite?16:12;
+    const double upperR=r*(serial%3==0?.92:.66);
+    box(x,y,h-.034,.122,.122,.068,iron);
     auto ring=[&](int k,double radius,double dz){
-        return p(x+radius*std::cos(pi*k/4),y+radius*std::sin(pi*k/4),z+dz);
+        const double angle=k*2*pi/sides;
+        return p(x+radius*std::cos(angle),y+radius*std::sin(angle),z+dz);
     };
-    for(int k=0;k<8;k++){
-        glow.quad(ring(k,r,0),ring(k+1,r,0),ring(k+1,r*.71,.277),ring(k,r*.71,.277),
+    for(int k=0;k<sides;k++){
+        m.quad(ring(k,upperR,.277),ring(k+1,upperR,.277),ring(k+1,upperR,.289),ring(k,upperR,.289),brass);
+        glow.quad(ring(k,r,0),ring(k+1,r,0),ring(k+1,upperR,.277),ring(k,upperR,.277),
                   study?0xc4b596:serial%3?0xe9aa69:0xf4c48a);
         m.quad(ring(k,r,-.026),ring(k+1,r,-.026),ring(k+1,r,0),ring(k,r,0),brass);
         glow.tri(p(x,y,-.024+z),ring(k+1,r,-.024),ring(k,r,-.024),0xffeab4);

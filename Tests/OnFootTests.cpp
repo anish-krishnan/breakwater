@@ -1,4 +1,5 @@
 #include "OnFoot.h"
+#include "Orbit.h"
 #include "PortObjects.h"
 #include <cassert>
 #include <cstdio>
@@ -121,7 +122,8 @@ static void world(){
         march({p.x,p.y,p.yaw+(j%2?-turn:turn)},60);
         const double edge=lateral(foot.pose.x,foot.pose.y);
         assert((edge>=-8.671 && edge<=8.581) || (foot.pose.x>56 && foot.pose.x<68) ||
-               (foot.pose.y<-108 && driveway(foot.pose.x)));
+               (foot.pose.y<-108 && driveway(foot.pose.x)) ||
+               azure::inside(foot.pose.x,foot.pose.y,OnFoot::reach));
     }
     d.reset();
     assert(d.guests.size()==1 && d.guests.front().x==7);
@@ -165,7 +167,46 @@ static void trafficYield(){
     assert(d.car.x==10 && d.car.y==5 && d.car.yaw==0 && d.speed==0 && d.sideways==0);
     std::printf("Traffic yielded at %.2f m and resumed. Parked body remained fixed after collision.\n",stop.x);
 }
+static void walkHotel(){
+    Drive d;registerStreet(d);
+    OnFoot foot;
+    d.car={azure::x,-4.,0.};
+    assert(foot.toggle(d));
+    foot.pose.yaw=-turn;
+    Orbit camera;
+    auto walk=[&](double f,double r,int count){
+        for(int i=0;i<count;i++){
+            foot.update(d,{f,r,0,0,true},step);
+            auto shot=camera.walk(d,foot,step);
+            assert(Orbit::open({shot.eye.x,shot.eye.y}));
+            if(shot.eye.y< -9.2 && shot.eye.y>azure::throat)
+                assert(shot.eye.z<2.01);
+        }
+    };
+    walk(1,0,240);
+    auto area=azure::lobby(OnFoot::reach);
+    assert(std::abs(foot.pose.y-area.back)<.001);
+    assert(std::abs(foot.floorZ-azure::floor)<.001);
+    walk(0,1,110);
+    assert(std::abs(foot.pose.x-area.right)<.001);
+    for(int i=0;i<180;i++){
+        foot.pose.yaw=2*pi*i/180;
+        foot.pitch=(i%3==1?-1.16:i%3==2?.29:-.075);
+        auto shot=camera.walk(d,foot,step);
+        assert(Orbit::open({shot.eye.x,shot.eye.y}) && shot.eye.z<2.32);
+    }
+    foot.pose.yaw=turn;
+    foot.pitch=-.075;
+    walk(1,0,130);
+    assert(std::abs(foot.pose.y-area.front)<.001);
+    assert(!OnFoot::connected(physics::at(foot.pose),{foot.pose.x,-8.}));
+    for(int i=0;i<80 && foot.pose.x>azure::x+.3;i++)walk(0,1,1);
+    walk(1,0,93);
+    assert(foot.pose.y> -8. && std::abs(foot.pose.x-azure::x)<.65);
+    std::puts("Entered Azure lobby, reached desk, checked side tables, walls, overhead clearance and exit.");
+}
 int main(){
+    walkHotel();
     switches();roundTrip();motion();world();doorSweep();trafficYield();
     std::puts("On-foot transitions, locomotion, world geometry and traffic checks passed.");
 }

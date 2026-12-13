@@ -1,10 +1,54 @@
 #include "PortLight.h"
+#include "LightProbes.h"
 #include "FacadeDetail.h"
 #include "Commuter.h"
 #include <cassert>
 #include <fstream>
 #include <cstdio>
 using namespace bw;
+static void checkProbes(){
+    std::ifstream f("Content/Lighting/Actors.bwp",std::ios::binary);
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)),{});
+    LightProbes probes;
+    assert(bytes.size()==8+3*LightProbes::cells);
+    assert(!probes.load(bytes.data(),bytes.size()-1));
+    bytes[18]^=1;
+    assert(!probes.load(bytes.data(),bytes.size()));
+    assert(probes.sample({0,-7,.9}).x==1.f);
+    bytes[18]^=1;
+    assert(probes.load(bytes.data(),bytes.size()));
+    assert(probes.sample({-150,0,.9}).x==1.f);
+    float dim=2.f,bright=0.f,warm=0.f;
+    constexpr int row=LightProbes::width,layer=row*LightProbes::height;
+    for(int i=0;i<LightProbes::cells;i+=31){
+        V p=LightProbes::center(i),q=probes.sample(p);
+        assert(std::abs(q.x*LightProbes::white-bytes[8+3*i])<.02);
+        assert(std::abs(q.y*LightProbes::white-bytes[9+3*i])<.02);
+        assert(std::abs(q.z*LightProbes::white-bytes[10+3*i])<.02);
+        dim=std::min(dim,q.y);
+        bright=std::max(bright,q.y);
+        warm=std::max(warm,q.x-q.z);
+        if(i%row==row-1 || i%layer>=layer-row || i>=2*layer)continue;
+        // Between grid nodes all eight corners must contribute.
+        V mid=probes.sample((p+LightProbes::center(i+1+row+layer))*.5);
+        float red=0;
+        for(int k:{0,layer})for(int j:{0,row})for(int a:{0,1})
+            red+=bytes[8+3*(i+k+j+a)]/(8*LightProbes::white);
+        assert(std::abs(mid.x-red)<.0001);
+    }
+    assert(dim>.44f && bright<1.55f && bright-dim>.2f && warm>.05f);
+    std::printf("%d subject probes, green range %.3f to %.3f, peak warm shift %.3f\n",
+                LightProbes::cells,dim,bright,warm);
+    std::ifstream sky("Build/Lighting/T_CarSky.tga",std::ios::binary);
+    std::vector<uint8_t> atlas((std::istreambuf_iterator<char>(sky)),{});
+    assert(atlas.size()==18+2048*1024*3 && atlas[13]==8 && atlas[15]==4 && atlas[16]==24);
+    int variation=0;
+    for(int y=0;y<128;y++)for(int x=0;x<128;x++){
+        int index=18+3*(y*2048+x);
+        variation+=std::abs(int(atlas[index])-int(atlas[index+128*3*8]));
+    }
+    assert(variation>5000);
+}
 static void checkLight(Mesh& m,const char* key){
     std::ifstream f(std::string("Content/Lighting/")+key+".bwl",std::ios::binary);
     std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)),{});
@@ -36,6 +80,7 @@ static void checkLight(Mesh& m,const char* key){
     }
 }
 int main(){
+    checkProbes();
     assert(irradianceScale(0xffffff)*255.f==1.f);
     assert(irradianceScale(bakedFlag)*lightingWhite==1.f);
     Mesh a,b,c,d;

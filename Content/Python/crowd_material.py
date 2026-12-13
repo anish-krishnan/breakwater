@@ -15,8 +15,10 @@ def import_missing(names):
     for name in names:
         if assets.does_asset_exist(f"{folder}/{name}"):
             continue
-        path = source / (name + (".tga" if name == "T_Groom" else ".jpg"))
+        path = source / (name + (".tga" if name in ("T_Groom", "T_Cornea") else ".jpg"))
         if not path.is_file():
+            if name == "T_Cornea":
+                raise RuntimeError(f"Missing {path.name}. Generate it with Scripts/Cornea.cpp.")
             if name == "T_Groom":
                 raise RuntimeError(f"Missing {path.name}. Generate it with Scripts/Groom.cpp.")
             raise RuntimeError(f"Missing {path.name}. Run python3 Scripts/extract-crowd.py first.")
@@ -54,8 +56,60 @@ def texture(name, packed):
     return tex
 
 
+def graph(mat, name):
+    def node(cls, x, y, **props):
+        ref = edit.create_material_expression(mat, cls, x, y)
+        for key, value in props.items():
+            ref.set_editor_property(key, value)
+        return ref
+
+    def link(a, b, pin, channel=""):
+        if not edit.connect_material_expressions(a, channel, b, pin):
+            raise RuntimeError(f"{name} invalid input {pin}")
+
+    def lit(base, x, y):
+        bounce = node(ue.MaterialExpressionVectorParameter, x, y+200,
+                      parameter_name="PortIrradiance", default_value=ue.LinearColor(1., 1., 1., 1.))
+        result = node(ue.MaterialExpressionMultiply, x+260, y)
+        link(base, result, "A")
+        link(bounce, result, "B")
+        return result
+
+    return node, link, lit
+
+
+def ocular():
+    name = "M_Ocular"
+    if assets.does_asset_exist(f"{folder}/{name}"):
+        return
+    mat = tools.create_asset(name, folder, ue.Material, ue.MaterialFactoryNew())
+    if not mat:
+        raise RuntimeError("Could not create " + name)
+    node, link, lit = graph(mat, name)
+    iris = node(ue.MaterialExpressionTextureSample, -950, -280,
+                texture=texture("T_Cornea", False))
+    color = node(ue.MaterialExpressionVertexColor, -950, 120)
+    # Vertex alpha separates moist cornea from the surrounding skin.
+    # Eyelids cover the texture geometrically and use their own roughness.
+    optical = node(ue.MaterialExpressionLinearInterpolate, -610, -280, const_a=1.)
+    link(iris, optical, "B")
+    link(color, optical, "Alpha", "A")
+    base = node(ue.MaterialExpressionMultiply, -370, -175)
+    link(optical, base, "A")
+    link(color, base, "B")
+    rough = node(ue.MaterialExpressionLinearInterpolate, -380, 260, const_a=.51, const_b=.21)
+    link(color, rough, "Alpha", "A")
+    for src, prop in ((lit(base, -170, -180), mp.MP_BASE_COLOR), (rough, mp.MP_ROUGHNESS)):
+        if not edit.connect_material_property(src, "", prop):
+            raise RuntimeError(f"{name} output failed at {prop}")
+    edit.recompile_material(mat)
+    if not assets.save_loaded_asset(mat):
+        raise RuntimeError("Could not save " + name)
+    ue.log("Breakwater saved " + name)
+
+
 def walker(index, detailed=False):
-    name = f"M_Closeup{index}" if detailed else f"M_Resident{index}"
+    name = f"M_Principal{index}" if detailed else f"M_Inhabitant{index}"
     color = texture(f"T_Walker{index}", False)
     masks = texture(f"T_Walker{index}_ORM", True)
     surface = texture(f"T_Walker{index}_N", False)
@@ -75,15 +129,7 @@ def walker(index, detailed=False):
     normal.set_editor_property("sampler_type", ue.MaterialSamplerType.SAMPLERTYPE_NORMAL)
     # Use the original diffuse texture as a fabric mask. Vertex alpha limits
     # the effect to the shirt, even for hair or skin with a similar hue.
-    def node(cls, x, y, **props):
-        ref = edit.create_material_expression(mat, cls, x, y)
-        for key, value in props.items():
-            ref.set_editor_property(key, value)
-        return ref
-
-    def link(a, b, pin, channel=""):
-        if not edit.connect_material_expressions(a, channel, b, pin):
-            raise RuntimeError(f"{name} invalid input {pin}")
+    node, link, lit = graph(mat, name)
 
     def dot(rgb, y):
         coeff = node(ue.MaterialExpressionConstant3Vector, -490, y,
@@ -275,7 +321,7 @@ def walker(index, detailed=False):
         total = add(normal, bump, 2690, 2970)
         normal = node(ue.MaterialExpressionNormalize, 2910, 2970)
         link(total, normal, "")
-    for sample, channel, prop in ((shaded, "", mp.MP_BASE_COLOR),
+    for sample, channel, prop in ((lit(shaded, 2190, -310), "", mp.MP_BASE_COLOR),
                                   (normal, "", mp.MP_NORMAL),
                                   (rough, "", mp.MP_ROUGHNESS),
                                   (spec, "", mp.MP_SPECULAR),
@@ -293,6 +339,8 @@ import_missing(f"T_Walker{i}{suffix}" for i in range(6) for suffix in ("", "_ORM
 for i in range(6):
     walker(i)
 
-import_missing(["T_Groom"])
+import_missing(["T_Groom", "T_Cornea"])
 for i in range(6):
     walker(i, detailed=True)
+
+ocular()

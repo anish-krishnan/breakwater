@@ -49,14 +49,89 @@ struct Witness {
     }
 };
 
+namespace life {
+// Conversational gestures are applied only above the hips. Keep the IK
+// solution intact, including while a walker turns at the end of a path.
+inline void reply(Gait& g,int style,double side,double weight,double beat){
+    // Clasped hands and pockets belong to the torso on five of the scans.
+    // Let their head and shoulders carry the emphasis. Only the right arm
+    // on the articulated scan is completely isolated from its garment.
+    g.bones[11].roll-=side*2.2*weight;
+    g.bones[11].pitch-=weight*(3.1+1.7*beat);
+    g.lookPitch+=weight*(1.5-2.*beat);
+    if(walkerLook(style)!=3)return;
+    constexpr int arm=1;
+    auto& shoulder=g.bones[3+arm];
+    auto& elbow=g.bones[7+arm];
+    shoulder.pitch+=weight*(14.+11.*beat-shoulder.pitch);
+    shoulder.roll+=weight*(-(14.+4.*beat)-shoulder.roll);
+    elbow.pitch+=weight*(79.+12.*beat-elbow.pitch);
+    elbow.yaw-=13.*weight;
+}
+
+inline double pulse(double t,double start,double in,double out,double end){
+    return smooth((t-start)/(in-start))*smooth((end-t)/(end-out));
+}
+inline void companions(Gait& g,const Drive& d,int i){
+    const auto& p=d.people[i];
+    const int partner=Drive::companion(i);
+    if(!d.crowdEnabled || partner<0)return;
+    const auto& other=d.people[partner];
+    auto available=[](const Drive::Pedestrian& walker){
+        return 1.-smooth(std::max({walker.brace*2.,walker.attention,walker.standing,walker.fall}));
+    };
+    const auto delta=physics::at(d.personPose(partner))-physics::at(g.root);
+    const double side=physics::heading(g.root).cross(delta);
+    const double engaged=available(p)*available(other)*smooth((1.78-delta.magnitude())/.62)
+                        *smooth((std::abs(side)-.36)/.4);
+    if(engaged<=0.)return;
+    // Both walkers use the same clock and take turns. A listener answers
+    // with two small nods before becoming the next speaker.
+    const int leader=std::min(i,partner);
+    const double period=leader==4?9.3:11.2;
+    const double t=std::fmod(d.time+(leader==4?.54:3.42)+(i>partner?period*.5:0.),period);
+    const double speaking=engaged*pulse(t,.08,.52,1.52,2.18);
+    const double listen=t-period*.5;
+    const double listening=engaged*pulse(listen,.29,.74,1.93,2.64);
+    const double glance=speaking+listening;
+    const double sign=side>0.?1.:-1.;
+    g.attention=std::max(g.attention,glance);
+    g.lookYaw+=sign*(34.*speaking+42.*listening);
+    g.bones[11].yaw+=sign*9.*glance;
+    g.lookPitch-=listening*(8.*pulse(listen,.72,.91,.93,1.16)+4.*pulse(listen,1.19,1.33,1.37,1.58));
+    g.socialSmile=.38*speaking+.78*listening;
+    const double beat=std::sin(7.9*t+.34*i);
+    reply(g,i,sign,speaking*(.78+.13*beat),beat);
+}
+
+inline void socialize(Gait& g,const Drive& d,int i){
+    companions(g,d,i);
+    const auto& p=d.people[i];
+    if(p.conversation>0.){
+        // The gaze leads the hand. Let the smile linger as the arm falls.
+        const double t=2.45-p.conversation;
+        const double free=p.standing*(1.-smooth(p.brace*2.))*(1.-p.fall);
+        const double response=free*pulse(t,.23,.64,.99,1.47);
+        reply(g,i>=16?i-14:i,i%2?1.:-1.,response,std::sin((t-.56)*9.2));
+        g.socialSmile=std::max(g.socialSmile,free*pulse(t,.08,.53,1.45,2.35));
+        g.lookPitch+=3.*free*pulse(t,.49,.72,.85,1.16);
+    }
+}
+}
+
 inline Gait personGait(const Drive& drive,int i){
     const auto& p=drive.people[i];
-    if(!p.active)return gait(i,drive.time);
-    if(i>=16)return gait(i-14,p.strideTime,&p,drive.personGround(i));
-    if(!p.standing && !p.conversation && !p.recoil && p.strideTime==p.pathTime && p.brace==0 && p.attention==0 && p.fall==0 &&
-       (physics::at(p.pose)-physics::at(stroll(i,p.pathTime))).magnitude()<.001)
-        return gait(i,p.pathTime);
-    return gait(i,p.strideTime,&p,drive.personGround(i));
+    if(i>=16){
+        Gait result=gait(i-14,p.strideTime,&p,drive.personGround(i));
+        life::socialize(result,drive,i);
+        return result;
+    }
+    const bool strolling=!p.active || (!p.standing && !p.conversation && !p.recoil &&
+        p.strideTime==p.pathTime && p.brace==0 && p.attention==0 && p.fall==0 &&
+        (physics::at(p.pose)-physics::at(stroll(i,p.pathTime))).magnitude()<.001);
+    Gait g=strolling?gait(i,p.active?p.pathTime:drive.time):gait(i,p.strideTime,&p,drive.personGround(i));
+    life::socialize(g,drive,i);
+    return g;
 }
 
 inline V plantedPalm(const Gait& g){

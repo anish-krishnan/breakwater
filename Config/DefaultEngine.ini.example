@@ -6,7 +6,9 @@ GlobalDefaultGameMode=/Script/Breakwater.HarborMode
 [/Script/Engine.RendererSettings]
 r.Mobile.ShadingPath=0
 r.MobileHDR=True
-r.Mobile.AntiAliasing=1
+r.Mobile.AntiAliasing=2
+r.Mobile.AmbientOcclusion=True
+r.Mobile.ScreenSpaceReflections=True
 r.DefaultFeature.AutoExposure=False
 r.DefaultFeature.MotionBlur=False
 r.DefaultFeature.Bloom=True
@@ -28,4 +30,4 @@ bSupportsUpsideDownOrientation=False
 bSupportsLandscapeLeftOrientation=True
 bSupportsLandscapeRightOrientation=True
 bSupportsMetal=True
-FrameRateLock=PUFRL_30
+FrameRateLock=PUFRL_60

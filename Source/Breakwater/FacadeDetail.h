@@ -66,9 +66,68 @@ inline void festoon(Mesh& mesh,Mesh& lit,V p){
     }
 }
 
+// On approach the end of the bar is seen before the long fascia. Reeded
+// cedar shades the back counter. A spun brass bezel stands off the slats,
+// carrying a jumping fish at Salt and a scallop at Reef.
+inline void marketReturn(Mesh& m,Mesh& lit,double x,int face,bool salt){
+    const V up(0,0,1),out(face,0,0),u(0,-face,0);
+    V center(x,17.676,2.123);
+    for(int k=-5;k<=5;k++){
+        V post=center+u*(k*.186)-up*.465;
+        m.box(post,.157,.133,3.117,k%3?0x925136:0x643327);
+        m.box(post+out*.084,.023,.089,3.096,k%3?0xb47c59:0x8a523b);
+    }
+    for(double z:{.241,1.125,3.14})m.box({x,17.676,z},.215,2.117,.127,enamel);
+    // Knee brace under the cantilever over the service hatch.
+    V foot(x,16.612,2.153);
+    m.pole(foot,foot+V(0,-1.19,1.084),.092,0x824932,5);
+    m.pole(foot+up*.291,foot+V(0,-.88,1.062),.037,brass,5);
+    auto p=[&](double a,double b,double d){return center+u*a+up*b+out*d;};
+    auto rim=[&](int j,double r,double d){
+        const double a=j*pi/16.;
+        return p(r*std::cos(a),r*std::sin(a),d);
+    };
+    for(int j=0;j<32;j++){
+        m.quad(rim(j,.895,.069),rim(j,.895,.214),rim(j+1,.895,.214),rim(j+1,.895,.069),brass);
+        m.quad(rim(j,.895,.214),rim(j,.809,.247),rim(j+1,.809,.247),rim(j+1,.895,.214),brass);
+        lit.quad(rim(j,.809,.247),rim(j,.784,.247),rim(j+1,.784,.247),rim(j+1,.809,.247),0xffca84);
+        m.tri(p(0,0,.247),rim(j+1,.784,.247),rim(j,.784,.247),salt?0x234c51:0x2e4158);
+    }
+    if(salt){
+        auto fish=[&](double a,double b){return p(.948*a-.318*b,.318*a+.948*b,.272);};
+        // A forked tail, swept dorsal and an engraved bronze gill slit.
+        for(int k=0;k<14;k++){
+            auto edge=[&](int j,int s){
+                double t=j/14.;
+                return fish(-.395+1.076*t,s*(.068*(1.-t)+.217*std::sin(pi*t)));
+            };
+            lit.tri(fish(.18,0),edge(k,1),edge(k+1,1),0xeeb96d);
+            lit.tri(fish(.18,0),edge(k+1,-1),edge(k,-1),0xc68644);
+        }
+        lit.tri(fish(-.395,.068),fish(.18,0),fish(-.395,-.068),0xd59e58);
+        lit.tri(fish(-.614,.278),fish(-.304,0),fish(-.477,0),0xeeb96d);
+        lit.tri(fish(-.477,0),fish(-.304,0),fish(-.614,-.278),0xc68644);
+        lit.tri(fish(-.205,.132),fish(.006,.397),fish(.302,.16),0xde9a51);
+        V eye=fish(.487,.071);
+        m.pole(eye,eye+out*.028,.049,enamel,7);
+        m.tri(fish(.37,.181)+out*.017,fish(.419,-.146)+out*.017,fish(.318,.018)+out*.017,brass);
+    }else{
+        for(int j=-5;j<=5;j++){
+            double angle=j*.177;
+            auto rib=[&](double a,double len){return p(std::sin(a)*len,-.398+std::cos(a)*len,.263);};
+            double r=1.023-.049*std::abs(j);
+            V base=rib(angle,.031),tip=rib(angle,r+.04)+out*.05;
+            lit.tri(base,rib(angle-.083,r),tip,0xf4bb74);
+            m.tri(base,tip,rib(angle+.083,r),0xc18245);
+        }
+        m.quad(p(-.195,-.467,.274),p(-.097,-.361,.274),p(.097,-.361,.274),p(.195,-.467,.274),brass);
+    }
+}
+
 inline void market(Mesh& m,Mesh& lit,Mesh& glasswork,double start,int count){
     const double mid=start+2.275*count;
     const bool salt=count==6;
+    for(int side:{-1,1})marketReturn(m,lit,mid+side*(2*count+.067),side,salt);
     const V up(0,0,1), right(-1,0,0);
     const char* specials[][4]={{"CATCH","SNAPPER","MULLET","SOLE"},{"TACOS","SHRIMP","FISH","CRAB"},
         {"ICE","LEMON","MANGO","LIME"},{"JUICE","BANANA","PAPAYA","PLUM"},{"TEA","MATCHA","MINT","CHAI"}};
@@ -211,10 +270,83 @@ inline void cafeBay(Mesh& m,Mesh& lit,Mesh& glasswork,double x,int bay){
     }
 }
 
+// Shallow masonry arches between the café counter windows. The reveals
+// have real depth so a pedestrian sees the dark underside and a warm strip
+// of light, with the tiled spandrel on the outside under the deep canopy.
+inline void arcade(Mesh& m,Mesh& light,double x,bool cafe){
+    const V up(0,0,1);
+    constexpr double pitch=2.804, spring=2.314;
+    const RGB plaster=cafe?0xe1c59f:0xa7bfb6, trim=cafe?0xa55e41:0x336467;
+    const RGB stone=cafe?0xf1dec0:0xdedccd;
+    for(int i=-2;i<=2;i++){
+        const V center(x+pitch*i,-9.737,spring);
+        auto arc=[&](double step,double radius,double offset){
+            const double a=(step/14.-.5)*pi;
+            return center+V((1.262+radius)*std::sin(a),offset,(.407+radius)*std::cos(a));
+        };
+        for(int k=0;k<14;k++){
+            const V a=arc(k,0,0),b=arc(k+1,0,0),p=arc(k,.14,0),q=arc(k+1,.14,0);
+            V c(p.x,p.y,3.022),d(q.x,q.y,3.022);
+            m.quad(p,c,d,q,plaster);
+            m.quad(a,p,q,b,0x705642);
+            // On each voussoir the narrow mortar joints converge towards
+            // the spring line, with a projecting lip along the inner edge.
+            m.quad(arc(k+.04,.017,.018),arc(k+.04,.132,.018),
+                   arc(k+.96,.132,.018),arc(k+.96,.017,.018),k%2?stone:trim);
+            m.quad(a,b,arc(k+1,0,-.279),arc(k,0,-.279),0x5a4938);
+            m.quad(a,arc(k,.028,.047),arc(k+1,.028,.047),b,brass);
+            light.quad(arc(k,-.006,-.041),arc(k+1,-.006,-.041),
+                       arc(k+1,-.006,-.078),arc(k,-.006,-.078),0xe6a964);
+        }
+        V key=center+up*.529;
+        m.box(key,.16,.153,.303,stone);
+        m.box(key+V(0,.078,.009),.058,.029,.19,brass);
+    }
+    for(int k=0;k<6;k++){
+        V foot(x+(k-2.5)*pitch,-9.874,.12);
+        // Keep the opal door lights exposed on the narrow inner piers.
+        const bool inside=k==2 || k==3;
+        m.box(foot+up*1.086,inside?.143:.231,inside?.106:.259,2.17,plaster);
+        m.box(foot+up*.227,.264,.274,.461,trim);
+        m.box(foot+up*.466,.281,.319,.054,brass);
+        if(!inside)for(int j=-1;j<=1;j++){
+            V a=foot+V(.056*j,.139,.502),b=a+up*1.592;
+            m.quad(a,b,b+V(.025,0,0),a+V(.025,0,0),trim);
+        }
+        m.box(foot+up*2.17,.293,.345,.114,stone);
+        m.box(foot+up*2.235,.325,.386,.039,brass);
+        m.box(foot+up*2.547,.282,.255,.638,plaster);
+    }
+}
+
+// Beach towels hang over the balcony glass. Each follows a folded path
+// across the rail and falls in shallow, asymmetric pleats on both sides.
+inline void linen(Mesh& m,V rail,int seed){
+    constexpr RGB fabric[]={0xb56342,0x317b87,0xeee0c8,0x46678c,0xc48c42};
+    const RGB color=fabric[seed%5];
+    const RGB stripe=seed%5==2?0x4b6972:0xf7e4c7;
+    auto point=[&](int k,int step){
+        const double u=(k-4)*.091,fold=.027*std::sin(k*2.29+seed);
+        const double hem=.43+.106*std::cos(seed)+u*.173;
+        const double profile[][2]={{-.125,-.36},{-.073,.003},{-.035,.056},{.034,.056},
+            {.064,.012},{.088,-hem+.097},{.094,-hem+.062},{.101,-hem+.043},{.11,-hem}};
+        const double weight=step==0?.79:step<4?.26:1.;
+        return rail+V(u,profile[step][0]+weight*fold,profile[step][1]+.019*std::sin(k+seed));
+    };
+    for(int j=0;j<8;j++)for(int k=0;k<8;k++){
+        RGB cloth=j==5 || j==7 || (seed%3==0 && k==1)?stripe:color;
+        m.quad(point(k,j),point(k+1,j),point(k+1,j+1),point(k,j+1),cloth);
+    }
+}
+
 inline void balcony(Mesh& m,int i,double x){
     for(int level=0;level<3;level++){
         for(int j=0;j<4;j++){
             int style=(i*17+j*7+level*13)%19;
+            if(style==4 || style==8 || style==14){
+                // Outside the furnished bays, privacy screens and planters.
+                linen(m,{x+(j-1.5)*3.485+.437,-8.736,5.08+3.17*level},i*11+j+level);
+            }
             if(style%3!=0)continue;
             // Follow the existing trough placements, adding a drip moulding
             // plus curved leaves over the straight concrete returns.
@@ -232,8 +364,9 @@ inline void facadeDetail(Mesh& metal,Mesh& light,Mesh& glasswork){
     port_detail::market(metal,light,glasswork,115.9,4);
     for(int i=0;i<12;i++){
         double x=i==6?69.93:-21.+14.7*i;
-        port_detail::entry(metal,light,glasswork,x,i);
+        if(i!=1)port_detail::entry(metal,light,glasswork,x,i); // Azure has its own walk-in lobby.
         if(i==2||i==5||i==9)port_detail::balcony(metal,i,x);
+        if(i==5||i==9)port_detail::arcade(metal,light,x,i==5);
         if(i==5)for(int j:{-2,-1,1,2})
             port_detail::cafeBay(metal,light,glasswork,x+j*2.804,j);
     }

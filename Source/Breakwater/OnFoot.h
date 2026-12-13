@@ -1,5 +1,6 @@
 #pragma once
 #include "Drive.h"
+#include "AzurePlan.h"
 
 namespace bw {
 // Look deltas are radians per frame. Movement is normalized in view space.
@@ -27,6 +28,9 @@ struct OnFoot {
             const XY q{limit(p.x,x0,x1),limit(p.y,y0,y1)};
             if((q-p).dot(q-p)<(best-p).dot(best-p))best=q;
         };
+        if(azure::near(p.x,p.y))
+            for(auto area:{azure::passage(reach),azure::lobby(reach)})
+                box(area.left,area.right,area.back,area.front);
         if(p.y>7.)box(56.23,67.77,7.,37.12);
         if(p.y<-7. && p.y>-93.)box(60.39,64.71,-93.,-7.);
         if(p.y<-107.){
@@ -36,6 +40,7 @@ struct OnFoot {
         return best;
     }
     static double floorAt(XY p){
+        if(p.y<azure::street+.06 && azure::inside(p.x,p.y,0.))return azure::floor;
         if(p.y>9.14)return .075;
         if(p.y<-9.14 && p.y>-90.86 && p.x>60. && p.x<65.)return .114;
         return groundHeight(p.x,p.y);
@@ -90,7 +95,7 @@ struct OnFoot {
     // An exit or entry must never take the player through a fence, even
     // when both end points are walkable and close enough to the same door.
     static bool connected(XY a,XY b){
-        if(std::min(a.y,b.y)>-108.)return true;
+        if(std::min(a.y,b.y)>-108. && !azure::near(a.x,a.y) && !azure::near(b.x,b.y))return true;
         for(int i=1;i<9;i++){
             const XY p=a+(b-a)*(i/9.);
             const XY delta=surface(p)-p;

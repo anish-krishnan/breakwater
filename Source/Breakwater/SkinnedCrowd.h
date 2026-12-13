@@ -8,6 +8,9 @@
 #include "Reactions.h"
 #include "BindPose.h"
 #include "Complexion.h"
+#include "Eyelids.h"
+#include "LightProbes.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "PlayerGait.h"
 
 namespace bw::presence {
@@ -86,6 +89,7 @@ private:
         struct FControl { int32 Index; bw::face::Shape Shape; };
         TArray<FControl> Controls;
         FVector3f EyeCenter{};
+        TUniquePtr<bw::face::Eyes> Optics;
 
         void FitFace(int32 MeshIndex){
             std::vector<bw::V> Points;
@@ -102,6 +106,8 @@ private:
                 Mid.UV=(L.UV+R.UV)*.5f;
                 Vertices.Add(Mid);
             });
+            Optics=MakeUnique<bw::face::Eyes>();
+            if(!Optics->fit(MeshIndex,Points,Faces))Optics.Reset();
             Indices.Reset();
             Indices.Append(Faces.data(),int32(Faces.size()));
             for(int32 i=0;i<Vertices.Num();i++){
@@ -318,6 +324,43 @@ private:
 
     TSharedPtr<const FBindMesh> Bind;
     TWeakObjectPtr<UProceduralMeshComponent> Component;
+    TWeakObjectPtr<UMaterialInstanceDynamic> Skin,Cornea;
+    FLinearColor LastLight=FLinearColor::White;
+
+    // One extra opaque section for the near cast. Both eyes share the same
+    // draw and follow the exact head transform, including camera compensation.
+    static void UpdateEyes(UProceduralMeshComponent* Part,const bw::face::Eyes& Eyes,
+                           const bw::face::Motion& Motion,const FQuat4f& Rotation,
+                           const FVector3f& Origin,bool Create){
+        struct FEyeBuffer {
+            TArray<FVector> P,N;
+            TArray<FVector2D> UV;
+            TArray<FColor> Color;
+            TArray<FProcMeshTangent> Tangent;
+            FEyeBuffer(){
+                constexpr int32 Count=bw::face::Eyes::count;
+                P.SetNum(Count);N.SetNum(Count);UV.SetNum(Count);
+                Color.SetNum(Count);Tangent.SetNum(Count);
+            }
+        };
+        check(IsInGameThread());
+        static FEyeBuffer Buffer;
+        Eyes.pose(Motion,[&](int i,const bw::face::Eyes::Sample& V){
+            const auto N=Rotation.RotateVector(Vec(V.normal));
+            const auto Axis=Rotation.RotateVector(FVector3f(0,1,0));
+            Buffer.P[i]=FVector(Rotation.RotateVector(Vec(V.position))+Origin)*100.;
+            Buffer.N[i]=FVector(N);
+            Buffer.Tangent[i]=FProcMeshTangent(FVector((Axis-N*(N|Axis)).GetSafeNormal()),true);
+            Buffer.UV[i]=FVector2D(V.u,V.v);
+            Buffer.Color[i]=FLinearColor(V.color.x,V.color.y,V.color.z,float(V.wet)).ToFColor(false);
+        });
+        if(Create){
+            const auto Triangles=bw::face::Eyes::indices();
+            TArray<int32> Index;
+            Index.Append(Triangles.data(),int32(Triangles.size()));
+            Part->CreateMeshSection(1,Buffer.P,Index,Buffer.N,Buffer.UV,Buffer.Color,Buffer.Tangent,false);
+        }else Part->UpdateMeshSection(1,Buffer.P,Buffer.N,Buffer.UV,Buffer.Color,Buffer.Tangent);
+    }
     FVector StrideCm=FVector::ZeroVector;
     bool bDriver=false;
     double Facing=0.;
@@ -337,6 +380,7 @@ private:
     }
 
 public:
+    const bw::LightProbes* Probes=nullptr;
     bool Init(AActor* Port,int MeshIndex,UMaterialInterface* Material,int Outfit,bool bPlayer=false){
         if(!Port || !Port->GetRootComponent() || !Material || MeshIndex<0 || MeshIndex>=6 ||
            Component.IsValid()) return false;
@@ -399,8 +443,14 @@ public:
         Part->SetCanEverAffectNavigation(false);
         Part->SetVisibility(false);
         Part->SetCastShadow(true);
-        Part->SetMaterial(0,Material);
+        Skin=Part->CreateDynamicMaterialInstance(0,Material);
         Part->CreateMeshSection(0,Positions,Source->Indices,Normals,UV,Source->Surface,Source->Features,Source->Fibres,Colors,Tangents,false);
+        if(Source->Optics){
+            if(auto* Lens=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/Crowd/M_Ocular.M_Ocular"))){
+                Cornea=Part->CreateDynamicMaterialInstance(1,Lens);
+                if(Cornea.IsValid())UpdateEyes(Part,*Source->Optics,{},FQuat4f::Identity,FVector3f::ZeroVector,true);
+            }
+        }
         Part->RegisterComponent();
         return true;
     }
@@ -504,6 +554,14 @@ public:
         }
         if(!Bind->Controls.IsEmpty()){
             auto Expression=bw::face::sample(Time,Style,G.attention);
+            Expression.smile+=G.socialSmile*(1.-Expression.smile);
+            if(Cornea.IsValid() && Bind->Optics){
+                const FQuat4f Body=FRotationMatrix44f::MakeFromXY(Torso.X,Torso.Y).ToQuat();
+                UpdateEyes(Part,*Bind->Optics,Expression,Head*Body,
+                    Neck+Head.RotateVector(Torso.Origin-Neck)-Offset,false);
+                // The closed scan stays behind the separate animated lids.
+                Expression.blink=Expression.glance=0.;
+            }
             if(bDriver)Expression.smile+=G.palmTurn*(1.15-Expression.smile);
             for(const auto& Control:Bind->Controls){
                 const auto Delta=Vec(Control.Shape.offset(Expression));
@@ -568,6 +626,16 @@ public:
     void Move(bw::Pose P,double Z,double Scale=1.){
         if(auto* Part=Component.Get()){
             if(!bw::patrons().empty()){Anchor=P;Facing=bw::presence::listener(P);}
+            if(Probes){
+                const auto Illumination=Probes->sample({P.x,P.y,Z+1.28*Scale});
+                const FLinearColor Light(Illumination.x,Illumination.y,Illumination.z);
+                if(!LastLight.Equals(Light,.002f)){
+                    static const FName Parameter(TEXT("PortIrradiance"));
+                    for(auto* Target:{Skin.Get(),Cornea.Get()})
+                        if(Target)Target->SetVectorParameterValue(Parameter,Light);
+                    LastLight=Light;
+                }
+            }
             // Retain the last mesh offset on frames that skip reskinning.
             const FRotator FacingRotation(0,P.yaw*bw::life::degrees,0);
             Part->SetWorldLocationAndRotation(FVector(P.x*100,P.y*100,Z*100)+FacingRotation.RotateVector(StrideCm),FacingRotation);

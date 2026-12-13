@@ -4,6 +4,11 @@
 #include "IOS/IOSAppDelegate.h"
 #include "IOS/IOSView.h"
 #include <mutex>
+#include "IOS/IOSPlatformFramePacer.h"
+void BWSetFrameRate(int fps){
+    if(FIOSPlatformRHIFramePacer::SupportsFramePace(fps))
+        FIOSPlatformRHIFramePacer::SetFramePace(fps);
+}
 
 // UE 5.9 keeps the Metal backing layer on FIOSView. Reparent just that view
 // on the main queue. The phone's scene, IOSController (which owns the scene

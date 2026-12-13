@@ -12,10 +12,10 @@ tasks=[]
 refreshed=[]
 for path in sorted(source.glob("T_*.jpg"))+sorted((source.parent/"Lighting").glob("T_*.tga")):
     exists=assets.does_asset_exist(folder+"/"+path.stem)
-    # Only the three generated reflection maps depend on the district.
+    # Only the generated reflection maps depend on the district.
     # Reuse the original asset paths so cooked road and glass shaders see
     # the same bake. Leave artist-authored scans and overrides alone.
-    baked=path.stem in ("T_StreetSky","T_Marina","T_Bay")
+    baked=path.stem in ("T_StreetSky","T_Marina","T_Bay","T_CarSky")
     package=source.parents[1]/"Content"/"Materials"/"Surfaces"/(path.stem+".uasset")
     if exists and (not baked or not package.is_file() or path.stat().st_mtime_ns<=package.stat().st_mtime_ns):
         continue
@@ -37,12 +37,12 @@ def get(name):
         raise RuntimeError("Missing surface map " + name)
     ct=ue.TextureCompressionSettings
     normal=name.endswith(("NormalDX","_N"))
-    street=name in ("T_Depressions","T_StreetSky")
-    rough=street or name.endswith("Roughness")
-    size=4096 if name=="T_Rosendal" else 2048 if street or "Road" in name or "Gravel" in name else 1024
+    street=name in ("T_Depressions","T_StreetSky","T_CarSky")
+    rough=street or name.endswith(("Roughness","_AO"))
+    size=4096 if name=="T_Rosendal" else 2048 if street or "PavingStones" in name or "Road" in name or "Gravel" in name else 1024
     opts={"compression_settings":ct.TC_NORMALMAP if normal else ct.TC_MASKS if rough else ct.TC_DEFAULT,
           "srgb":not (normal or rough),"max_texture_size":size}
-    if name=="T_StreetSky":
+    if name in ("T_StreetSky","T_CarSky"):
         opts["never_stream"]=True
     for k,v in opts.items():
         if t.get_editor_property(k)!=v:
@@ -280,6 +280,27 @@ def build(label,scan,scale,bias):
             link(sky,light,"ClearSky")
             link(eye,light,"ToEye")
         emit(light,mp.MP_EMISSIVE_COLOR)
+    elif label=="Linen":
+        # One already resident linear fabric map. Let the view angle lift
+        # the weave at grazing incidence, like soft upholstery.
+        cloth=node(ue.MaterialExpressionTextureSample,-990,-120,
+                   texture=assets.load_asset("/Game/Materials/Crowd/T_Groom"),
+                   sampler_type=mc.SAMPLERTYPE_MASKS)
+        edge=node(ue.MaterialExpressionFresnel,-990,290,exponent=3.8,base_reflect_fraction=.025)
+        fibre=node(ue.MaterialExpressionMultiply,-745,-160,const_b=.42)
+        link(cloth,fibre,"A","R")
+        weave=node(ue.MaterialExpressionAdd,-540,-190,const_b=.79)
+        link(fibre,weave,"A")
+        surface=node(ue.MaterialExpressionMultiply,-285,-250)
+        link(weave,surface,"A")
+        link(node(ue.MaterialExpressionVertexColor,-560,-370),surface,"B")
+        velvet=node(ue.MaterialExpressionLinearInterpolate,20,-205,const_b=.68)
+        link(surface,velvet,"A")
+        lift=node(ue.MaterialExpressionMultiply,-305,90,const_b=.19)
+        link(edge,lift,"A")
+        link(lift,velvet,"Alpha")
+        emit(velvet,mp.MP_BASE_COLOR)
+        emit(node(ue.MaterialExpressionConstant,15,275,r=.82),mp.MP_ROUGHNESS)
     else:
         base="T_"+scan
         tint=node(ue.MaterialExpressionVertexColor,-850,-400)
@@ -291,6 +312,13 @@ def build(label,scan,scale,bias):
         link(gain,lift,"A")
         link(tint,paint,"A")
         link(lift,paint,"B")
+        if label in ("Brickwork","PalmBark","Portico"):
+            # Matched cavity scan in linear space. Apply to indirect light only.
+            ao=node(ue.MaterialExpressionTextureSample,-850,1200,texture=get(base+"_AO"),
+                    sampler_type=mc.SAMPLERTYPE_MASKS)
+            visibility=node(ue.MaterialExpressionLinearInterpolate,-300,1150,const_a=1.,const_alpha=.79)
+            link(ao,visibility,"B","R")
+            emit(visibility,mp.MP_AMBIENT_OCCLUSION)
         if label!="Runoff":
             emit(paint,mp.MP_BASE_COLOR)
         normal=node(ue.MaterialExpressionTextureSample,-820,580,texture=get(base+"_NormalDX"),
@@ -370,6 +398,9 @@ for args in (("Tar","Road015C",13.2,.25),("Stucco","Plaster001",1.26,.13),
              ("Ballast","Gravel022",1.15,.018),("Evening","",0,0)):
     build(*args)
 
+build("Brickwork","Bricks094",3.4,.17)
+build("PalmBark","Bark015",3.7,.18)
+build("Portico","PavingStones149",1.58,.16)
 build("Roadbed","Road015C",13.45,.24)
 build("Tideway","Road015C",12.65,.265)
 # Fine exposed aggregate in the promenade panels. Use the existing scan so
@@ -379,3 +410,5 @@ for name in ("Swell","Breakers","Shopfront","SmokeFilm","Enamel","Fan","Apartmen
     build(name,"",0,0)
 
 build("Runoff","Road015C",12.65,.265)
+
+build("Linen","",0,0)

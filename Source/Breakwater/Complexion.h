@@ -66,6 +66,10 @@ inline bool flyaway(Lock& lock,V p,V n,int id,uint32_t seed){
     const bool side=longHair && height>-.10 && std::abs(p.y)>.094 && p.x<.073;
     if(!side && (height<.038 || (height<.076 && p.x>.045)))return false;
     if(height<.024 && n.z<-.24)return false;
+    // Keep the centre part clear of detached wisps over the forehead and
+    // exclude the inward-facing seam between the tied bun and the crown.
+    if(longHair && p.x>.061 && std::abs(p.y)<.046 && n.z<.75)return false;
+    if(id==5 && (n.z<-.18 || (height<.093 && p.x<-.008)))return false;
     auto rand01=[&](){
         seed=1664525u*seed+1013904223u;
         return double(seed>>8)/16777216.;
@@ -80,10 +84,10 @@ inline bool flyaway(Lock& lock,V p,V n,int id,uint32_t seed){
     const V across=n.cross(growth);
     if(across.x*across.x+across.y*across.y+across.z*across.z<.04)return false;
     const V tangent=across.unit().cross(n).unit(),binormal=across.unit();
-    const double length=(longHair?.039:id==1?.014:.022)*(.53+.71*rand01());
+    const double length=(longHair?.035:id==1?.014:id==5?.017:.022)*(.53+.71*rand01());
     const double lift=(.0018+.005*rand01())*(id==1?.63:1.);
-    const double width=.00043+.00078*rand01();
-    const V cross=(binormal+n*(rand01()*2.-1.)).unit()*width;
+    const double width=(.00027+.00059*rand01())*(id==5?.68:1.);
+    const V cross=(binormal+n*(rand01()*1.2-.6)).unit()*width;
     auto curve=[&](double t){
         return p+tangent*(t*length)+binormal*(sway*t*t*length*.26)
             +n*(-.0006+lift*t*(2.75-2.3*t)-length*length*3.9*t*t);

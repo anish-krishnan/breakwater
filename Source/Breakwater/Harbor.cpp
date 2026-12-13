@@ -89,14 +89,15 @@ static UProceduralMeshComponent* Upload(AActor* OwnerActor,const bw::Mesh& Mesh,
     FStreetUV ExtraUV;
     double FirstS=0.;
     const bool PaintMark=Drainage || Finish==TEXT("M_Roadbed") || Finish==TEXT("M_Tideway");
-    const bool Path=Finish==TEXT("M_Quarry") || Concrete;
-    const bool Bark=Finish==TEXT("M_Trunk");
+    const bool Path=Finish==TEXT("M_Portico") || Concrete;
+    const bool Bark=Finish==TEXT("M_PalmBark");
     const bool Wood=Finish==TEXT("M_Timber");
-    const bool Brick=Finish==TEXT("M_Clay");
+    const bool Brick=Finish==TEXT("M_Brickwork");
     const bool Ballast=Finish==TEXT("M_Ballast");
-    const bool Stone=Ballast || Path || Bark || Wood || Brick || Finish==TEXT("M_Stucco") || Finish==TEXT("M_Plaster");
-    const double URepeat=Ballast?1.85:Path?3.8:Bark?.82:Wood?2.35:Brick?4.8:4.2;
-    const double VRepeat=Ballast?1.85:Path?1.9:Bark?1.2:Wood?1.8:Brick?2.4:4.2;
+    const bool Fabric=Finish==TEXT("M_Linen");
+    const bool Stone=Fabric || Ballast || Path || Bark || Wood || Brick || Finish==TEXT("M_Stucco") || Finish==TEXT("M_Plaster");
+    const double URepeat=Fabric?.56:Ballast?1.85:Path?3.8:Bark?.82:Wood?2.35:Brick?4.8:4.2;
+    const double VRepeat=Fabric?.56:Ballast?1.85:Path?1.9:Bark?1.2:Wood?1.8:Brick?2.4:4.2;
     TArray<FProcMeshTangent> Tangent;
     const int32 Count=int32(Mesh.data.size());
     Pos.Reserve(Count);Normals.Reserve(Count);Index.Reserve(Count);Colors.Reserve(Count);Surface.Reserve(Count);
@@ -283,7 +284,7 @@ AHarborCar::AHarborCar(){
     // directional key and the cool/warm hemispheres of the sky capture.
     Post.bOverride_ScreenSpaceReflectionQuality=true;
     Post.ScreenSpaceReflectionQuality=52.f;
-#if PLATFORM_MAC
+#if PLATFORM_MAC || PLATFORM_IOS
     Post.bOverride_AmbientOcclusionRadius=true;
     Post.AmbientOcclusionRadius=82.f;
     Post.bOverride_AmbientOcclusionIntensity=true;
@@ -292,6 +293,8 @@ AHarborCar::AHarborCar(){
     Post.AmbientOcclusionQuality=54.f;
     Post.bOverride_AmbientOcclusionRadiusInWS=true;
     Post.AmbientOcclusionRadiusInWS=true;
+#endif
+#if PLATFORM_MAC
     Post.bOverride_DepthOfFieldFstop=true;
     Post.DepthOfFieldFstop=5.6f;
     Post.bOverride_DepthOfFieldSensorWidth=true;
@@ -299,8 +302,30 @@ AHarborCar::AHarborCar(){
     Post.bOverride_DepthOfFieldFocalDistance=true;
 #endif
 }
+void AHarborCar::ApplyQuality(){
+#if PLATFORM_IOS
+    extern void BWSetFrameRate(int);
+    BWSetFrameRate(Quality.fps());
+    auto Set=[](const TCHAR* Name,int Value){
+        if(auto* C=IConsoleManager::Get().FindConsoleVariable(Name))
+            C->Set(Value,ECVF_SetByCode);
+    };
+    Set(TEXT("t.MaxFPS"),Quality.fps());
+    Set(TEXT("r.ScreenPercentage"),Quality.scale);
+    Set(TEXT("r.Shadow.CSM.MaxCascades"),Quality.fast?2:3);
+    Set(TEXT("r.SSR.Quality"),Quality.fast?0:2);
+    Set(TEXT("r.AmbientOcclusionLevels"),Quality.fast?0:1);
+    Follow->PostProcessSettings.AmbientOcclusionIntensity=Quality.fast?0.f:.58f;
+    Follow->PostProcessSettings.ScreenSpaceReflectionQuality=Quality.fast?0.f:42.f;
+    UE_LOG(LogTemp,Display,TEXT("Breakwater target %d fps at %d percent"),Quality.fps(),Quality.scale);
+#endif
+}
 void AHarborCar::BeginPlay(){
     Super::BeginPlay();
+#if PLATFORM_IOS
+    if(FParse::Param(FCommandLine::Get(),TEXT("Performance")))Quality.toggle();
+    ApplyQuality();
+#endif
     auto* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Quay.M_Quay"));
     auto* Asphalt=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Asphalt.M_Asphalt"));
     if(!Mat) Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Harbor.M_Harbor"));
@@ -328,6 +353,13 @@ void AHarborCar::BeginPlay(){
     auto* AutoGlass=Scanned(TEXT("SmokeFilm"),Glass);
     auto* Enamel=Scanned(TEXT("Enamel"),Mat);
     auto* Foliage=Scanned(TEXT("Fan"),Mat);
+    {
+        TArray<uint8> Field;
+        const auto Path=FPaths::ProjectContentDir()/TEXT("Lighting/Actors.bwp");
+        if(FFileHelper::LoadFileToArray(Field,*Path) && Probes.load(Field.GetData(),Field.Num())){
+            UE_LOG(LogTemp,Display,TEXT("Breakwater loaded %d light probes"),bw::LightProbes::cells);
+        }else{ UE_LOG(LogTemp,Warning,TEXT("Breakwater light probe bake missing or damaged")); }
+    }
     int LightLayers=0;
     auto Shade=[&](bw::Mesh& Mesh,const TCHAR* File){
         TArray<uint8> Data;
@@ -335,16 +367,16 @@ void AHarborCar::BeginPlay(){
         if(FFileHelper::LoadFileToArray(Data,*Path) && bw::applyLighting(Mesh,Data.GetData(),Data.Num()))++LightLayers;
         else UE_LOG(LogTemp,Warning,TEXT("Breakwater lighting needs rebuild for %s"),File);
     };
-    auto* Stone=Scanned(TEXT("Quarry"),Masonry);
+    auto* Stone=Scanned(TEXT("Portico"),Masonry);
     auto* Wood=Scanned(TEXT("Timber"),Masonry);
-    auto* Brick=Scanned(TEXT("Clay"),Masonry);
-    auto* Bark=Scanned(TEXT("Trunk"),Masonry);
+    auto* Brick=Scanned(TEXT("Brickwork"),Masonry);
+    auto* Bark=Scanned(TEXT("PalmBark"),Masonry);
     if(!Glass)Glass=Mat;
     if(Sunset)Dusk(Port,Sunset);
     auto* ConcreteFinish=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Asphalt.M_Asphalt"));
     ConcreteFinish=Scanned(TEXT("Footway"),ConcreteFinish?ConcreteFinish:Stone);
     auto FinishBlocks=[&](const bw::Mesh& Original,bool Buildings){
-        bw::Mesh Tiles,Boards,Lofts,Other;
+        bw::Mesh Tiles,Boards,Lofts,Other,Textiles;
         for(size_t i=0;i<Original.data.size();i+=3){
             auto* Target=&Other;
             const auto Hue=Original.data[i].rgb;
@@ -357,9 +389,11 @@ void AHarborCar::BeginPlay(){
             case 0xf3b07b:case 0x95b8ae:case 0x905641:case 0x906447:case 0x815739:case 0x563b34:
             case 0x967861:case 0x80523a:case 0x976447:Target=&Boards;break;
             }
+            if(Buildings && bw::port_arch::isTextile(Hue))Target=&Textiles;
             Target->data.insert(Target->data.end(),Original.data.begin()+i,Original.data.begin()+i+3);
         }
         District(Port,Tiles,Buildings?Stone:ConcreteFinish);
+        if(!Textiles.data.empty())District(Port,Textiles,Scanned(TEXT("Linen"),Mat));
         District(Port,Boards,Wood);
         District(Port,Lofts,Brick);
         District(Port,Other,Buildings?Masonry:Mat);
@@ -490,7 +524,7 @@ void AHarborCar::BeginPlay(){
                 for(int i=0;i<Shell->GetNumMaterials();i++){
                     auto* Slot=Shell->GetMaterial(i);
                     if(Slot && Slot->GetName().Contains(TEXT("SportsCarBody"))){
-                        if(auto* Finish=Shell->CreateDynamicMaterialInstance(i)){
+                        if(auto* Finish=Shell->CreateDynamicMaterialInstance(i,Scanned(TEXT("CoachPaint"),Slot))){
                             auto C=j?Paints[j-1]:0xff531c;
                             Finish->SetVectorParameterValue(TEXT("Paint Tint"),FLinearColor::FromSRGBColor(FColor(uint8(C>>16),uint8(C>>8),uint8(C))));
                             Finish->SetScalarParameterValue(TEXT("EmissivePower"),1.35f);
@@ -505,6 +539,11 @@ void AHarborCar::BeginPlay(){
                 auto* Rim=Mount(CarOwner,Wheel,FVector(i<2?135.:-129.2,Side*(91.+Width*FMath::Abs(Bounds.GetCenter().Y)),-Radial*Bounds.Min.Z));
                 Rim->SetRelativeScale3D(FVector(Radial,Width,Radial));
                 Rim->SetRelativeRotation(FRotator(0,Bounds.GetCenter().Y*Side>0?180.:0.,0));
+                for(int SlotIndex=0;SlotIndex<Rim->GetNumMaterials();++SlotIndex){
+                    auto* Rubber=Rim->GetMaterial(SlotIndex);
+                    if(Rubber && Rubber->GetName().Contains(TEXT("SportsCar_Tire")))
+                        Rim->SetMaterial(SlotIndex,Scanned(TEXT("CoachTire"),Rubber));
+                }
                 Wheels[j][i]=Rim;
                 {
                     auto* Spokes=Upload(CarOwner,j?WheelFace:DriverWheel,Enamel);
@@ -526,19 +565,21 @@ void AHarborCar::BeginPlay(){
     int Loaded=0;
     for(int i=0;i<Total;i++){
         const int Look=i<16?bw::walkerLook(i):Styles[i-16];
-        const FString Asset=FString::Printf(TEXT("/Game/Materials/Crowd/M_Resident%d.M_Resident%d"),Look,Look);
+        const FString Asset=FString::Printf(TEXT("/Game/Materials/Crowd/M_Inhabitant%d.M_Inhabitant%d"),Look,Look);
         UMaterialInterface* Cloth=nullptr;
         if(i>=1 && i<=7){
-            const FString Fine=FString::Printf(TEXT("/Game/Materials/Crowd/M_Closeup%d.M_Closeup%d"),Look,Look);
+            const FString Fine=FString::Printf(TEXT("/Game/Materials/Crowd/M_Principal%d.M_Principal%d"),Look,Look);
             Cloth=LoadObject<UMaterialInterface>(nullptr,*Fine);
         }
         if(!Cloth)Cloth=LoadObject<UMaterialInterface>(nullptr,*Asset);
         if(Cloth){
             auto Person=MakeShared<FBWPerson>();
+            Person->Probes=&Probes;
             if(!Person->Init(Port,Look,Cloth,i))continue;
             Person->Show(true);
             if(i==1){
                 auto Driver=MakeShared<FBWPerson>();
+                Driver->Probes=&Probes;
                 if(Driver->Init(Port,Look,Cloth,16,true)){
                     Driver->Show(false);
                     DriverBody=Driver;
@@ -586,7 +627,7 @@ void AHarborCar::BeginPlay(){
     Sun->ContactShadowLength=.027f;
     Sun->SetShadowBias(.36f);
 #else
-    Sun->DynamicShadowCascades=2;
+    Sun->DynamicShadowCascades=3;
 #endif
     Sun->CascadeDistributionExponent=2.45f;
     Sun->CascadeTransitionFraction=.17f;
@@ -762,6 +803,13 @@ void AHarborCar::Tick(float Seconds){
 #endif
     if((HintTime-=Seconds)<=0)FootHint.Reset();
     const bool Replay=Pad.option || PC->WasInputKeyJustPressed(EKeys::B);
+#if PLATFORM_IOS
+    if(Pad.quality && Drive.demo && !External && BenchmarkSeconds==0){
+        Quality.toggle();
+        ApplyQuality();
+        Stats={};Window={};LastFrame=0;
+    }
+#endif
     const int PriorPortrait=Portrait;
     if(Pad.reset && Portrait>=0){Portrait=-1;}
     else if(BenchmarkSeconds<=0 && (Replay || Pad.reset || PC->WasInputKeyJustPressed(EKeys::R))){
@@ -980,16 +1028,16 @@ void AHarborCar::Tick(float Seconds){
     if(RoomFrame>=0){
         // Allow twelve frames for AA history, shadow cascades and reflections
         // to settle at each stop. These views are separate from Chase-1..24.
-        const FVector Eyes[]={{-1065,-345,587},{530,-578,907},{4750,-658,154},{-763,-645,164}};
-        const FVector Aims[]={{-1188,-1040,839},{666,-1110,870},{4930,-1105,151},{-908,-1123,155}};
+        const FVector Eyes[]={{-1065,-345,587},{530,-578,907},{4750,-658,154},{-763,-645,164},{-610,-1354,170}};
+        const FVector Aims[]={{-1188,-1040,839},{666,-1110,870},{4930,-1105,151},{-908,-1123,155},{-560,-1960,151}};
         const int View=RoomFrame/12;
         Follow->SetWorldLocationAndRotation(Eyes[View],(Aims[View]-Eyes[View]).Rotation());
-        Follow->FieldOfView=View==1?48.f:65.f;
+        Follow->FieldOfView=View==1?48.f:View==4?89.f:65.f;
         if(++RoomFrame%12==0){
             const FString File=FString::Printf(TEXT("Room-%d.png"),View+1);
             FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir())/File,
                 false,false,false,FIntRect(),true);
-            if(View==3)RoomFrame=-1;
+            if(View==4)RoomFrame=-1;
         }
     }
     if(CaptureStage==17 || CaptureStage==18){
@@ -1082,6 +1130,14 @@ void AHarborCar::Tick(float Seconds){
                 Drive.demo || Drive.hasDriver(Slot),Player && !Drive.parked);
         }else{
             Panels[0]->Update(Drive.damage[Slot],Drive.dents[Slot]);
+            if(Paint){
+                const auto Irr=Probes.sample({P.x,P.y,.85+(Player?Drive.elevation:Plane.height)});
+                const double Station=bw::runoff::station(P.x,P.y);
+                const double Yaw=bw::route(Station).yaw;
+                Paint->SetVectorParameterValue(TEXT("PortIrradiance"),FLinearColor(Irr.x,Irr.y,Irr.z));
+                Paint->SetVectorParameterValue(TEXT("PortStation"),FLinearColor(Station/bw::runoff::spacing,
+                    bw::lateral(P.x,P.y),std::cos(Yaw),std::sin(Yaw)));
+            }
             if(Paint && Braking!=Brake){
                 Braking=Brake;
                 Paint->SetScalarParameterValue(TEXT("EmissivePower"),Brake?8.f:1.35f);
@@ -1131,8 +1187,9 @@ void AHarborCar::Tick(float Seconds){
             const bool Present=i<Drive.peopleCount();
             if(Present && !People[i]){
                 const int Look=bw::walkerLook(Style);
-                const auto Asset=FString::Printf(TEXT("/Game/Materials/Crowd/M_Resident%d.M_Resident%d"),Look,Look);
+                const auto Asset=FString::Printf(TEXT("/Game/Materials/Crowd/M_Inhabitant%d.M_Inhabitant%d"),Look,Look);
                 auto Person=MakeShared<FBWPerson>();
+                Person->Probes=&Probes;
                 if(Person->Init(DistrictActor,Look,LoadObject<UMaterialInterface>(nullptr,*Asset),64+i))
                     People[i]=Person;
             }
@@ -1174,6 +1231,8 @@ void AHarborCar::Tick(float Seconds){
             UE_LOG(LogTemp,Error,TEXT("Failed to append to %s"),*LogFile);
         }
 #if PLATFORM_IOS
+        if(!Finished && !External && Quality.evaluate(Window.frames,Window.elapsed,Window.p95()))
+            ApplyQuality();
         if(Stats.elapsed<=35. || Drive.demo)
             UE_LOG(LogTemp,Display,TEXT("Breakwater iOS: %.1f s | %.2f ticks/s | p95 %d ms | %.1f m/s | gear %d"),
                 Stats.elapsed, Window.frames/FMath::Max(.001,Window.elapsed),Window.p95(), Drive.speed, Drive.gear);
@@ -1281,6 +1340,7 @@ void AHarborOverlay::DrawHUD(){
     }
     if(PLATFORM_IOS || Car->ReviewTouchHUD){
     if(bw::tv::connected())return;
+    if(D.demo)Tag(.62,Car->Quality.fast?FString::Printf(TEXT("FAST 60   %d%%"),Car->Quality.scale):FString(TEXT("QUALITY 30")));
     if(!D.demo){
         Tag(.133,Close?TEXT("DRIVE"):TEXT("RESET"));
         if(Car->ExitAvailable)Tag(.62,TEXT("EXIT CAR"));

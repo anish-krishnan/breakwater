@@ -87,7 +87,7 @@ away, nearby witnesses turn, and another hit during recovery can cause a
 fall. Customers react at their counters. Dialogue is scripted and unvoiced.
 
 The sidewalks, central pier, marked passage and freight yard are walkable.
-Collision boundaries approximate visible geometry. Shop interiors are scenery.
+Collision boundaries approximate visible geometry. Look for the LOBBY sign at Azure to enter on foot.
 
 ## Play on a TV
 
@@ -148,10 +148,19 @@ Another Mac needs its own signing team and a unique bundle ID.
 The Unreal build requests native display scale and 100% scene resolution on
 iPhone 16, 17 and 18 Pro and Pro Max. Other phones keep Unreal's defaults.
 In UE 5.9 the value 0 for `r.MobileContentScaleFactor` selects the display's
-native scale. Going from 2× to 3× increases the pixel count by 125%. Mobile
-FXAA and the 30 FPS target stay in effect. In a development build, tap
+native scale. Going from 2× to 3× increases the pixel count by 125%.
+The iOS renderer requests temporal anti-aliasing, ambient occlusion and
+screen-space reflections. In a development build, tap
 **Replay** to see the viewport size, game tick rate and 95th-percentile
-frame time. The viewport alone cannot confirm the internal render target.
+frame time. Tap **Quality 30** during Replay on the phone to switch to
+**Fast 60**. Tap again to restore native quality. **Drive** retains the choice
+for this session. AirPlay uses the previously selected mode. Quality requests
+100% scene scale and three shadow cascades. Fast starts at 80% with two
+cascades, disables the screen-space effects and adjusts by five points between
+65% and 90% after two slow or three fast five-second samples. The HUD stays
+at display scale. Start a performance comparison with `-Performance` or
+leave that switch off to start in Quality. These rates are targets. The
+viewport alone cannot confirm the internal render target.
 
 With the editor closed, create only `Saved/BuildIOSOnce` and open Breakwater
 through Epic for a fresh signed build without installing it. The older
@@ -231,9 +240,17 @@ the camera keep their last pose while their position advances. The walking
 component carries the hips' sway and rise so Unreal can track that motion
 between frames. The 43 customers in the shops and marina use those
 same characters. Nearby customers shift weight and glance toward companions.
-The close-up meshes subdivide the eye regions along shared edges. The eye
-and lip colours come from the scan, with no separate eyeballs, teeth or
-jaw rig. Small deformations move the existing features. In Street the
+The close-up meshes subdivide the eye regions along shared edges. A second
+mesh section fits moving corneal caps, irises and blinking lids to the six
+heads. The mouth still uses texture and local deformations, without a jaw
+rig or teeth. To rebuild the eye texture, compile Scripts/Cornea.cpp with
+C++17 and pass Build/Crowd/T_Cornea.tga as the output path.
+Two captured walks and a jog drive upper-body timing. Leg contacts remain
+procedural. Two pairs can exchange glances, gestures and regroup. Only
+the model with a free arm has full elbow motion. The data used in this
+project was obtained from [Carnegie Mellon](https://mocap.cs.cmu.edu/).
+The database was created with funding from NSF EIA-0196217.
+Scripts/retarget-walk.py records the source takes and checksums. In Street the
 component carries the movement of the eye midpoint to help temporal AA.
 The source hand on the crossing pedestrian’s right side has independent
 weights down to the tips. The left sleeve remains partially joined to the hip.
@@ -265,8 +282,12 @@ Look up from the street at FORM or AZURE. There are 53 recessed rooms with
 curtains, framed prints, pendant lights and beds or cabinets. A single mesh
 holds the clear outer panes, whose reflections strengthen at grazing angles.
 Seven hotel desks, tiled floors and merchandise displays occupy the ground
-floor. These interiors are scenery visible from the street. The walking
-boundaries, doors and customer locations have not changed.
+floor. The open central passage beneath the LOBBY sign at AZURE leads to
+a walkable seating area and reception desk. The upper rooms remain scenery.
+The street now includes shaded arcades, planted palm beds, balcony laundry,
+a clock tower on the east terminal and a north-shore hotel. Cavity maps
+from the matching ambientCG Bricks094, PavingStones149 and Bark015 scans
+drive indirect occlusion on masonry, paving and trees.
 
 ## Rendering and offline lighting
 
@@ -275,14 +296,17 @@ the geometry builders in Source/Breakwater. The baker traces directional sky
 visibility, one bounce off sunlit surfaces and local spill from luminous
 geometry. The eight lighting files include a separate pass for façade details.
 The versioned RGB multipliers can brighten or shade the static geometry.
-Moving actors receive the sky and sun but do not pick up the baked spill.
+The additional Actors.bwp field stores RGB light at 193,563 positions.
+Characters and the coupe sample eight adjacent cells for a smooth local
+tint. The body paint also interpolates 128 static street reflection views
+in T_CarSky. These maps cannot capture moving subjects. The vehicle
+retains opaque glass, with a reflective coating and dedicated rubber shader.
 The sky has a solar disc and a halo aligned with the light at 24° azimuth
 and 10° elevation. The Street portrait fill faces the pavement as the
 camera orbits. The shader also samples a static panorama
 of the boulevard for the windows. This is a local approximation shared across
 the district. Passing cars and people are absent from that reflection image.
-The operational vehicle glass material still uses the engine template on the
-player coupe. The two new traffic models use tinted glass and original
+The two traffic models use tinted glass and original
 interior meshes. The water normal field uses 196 periodic wave components.
 The water material samples a separate shoreline panorama baked from the
 bridge and skyline. Waves distort that reflection with viewing angle.
@@ -328,8 +352,10 @@ and the marina stalls. The editor sets the pose and damage directly
 for these rendering checks. Tests of the underlying collision response are
 in `Tests/HandlingTests.cpp` and `Tests/DistrictTests.cpp`. Files run from
 `Saved/Chase-1.png` through `Saved/Chase-18.png`. Subsequent tests replace these
-frames. The regular run also captures four views of the upper floors,
-furniture and street displays in `Saved/Room-1.png` through `Saved/Room-4.png`.
+frames. The regular run also captures five views of the upper floors,
+furniture, street displays and lobby in `Saved/Room-1.png` through `Saved/Room-5.png`.
+Use `--waterfront --compact` with the earlier four-room run and the new
+five-room run to compare the same cameras and inspect the lobby.
 Use `--golden --compact` with the comparison script below for a gallery
 including these views. Use a separate run without screenshots for performance comparisons.
 For a 42-second timed editor drive, use only `Saved/PlayOnce` and

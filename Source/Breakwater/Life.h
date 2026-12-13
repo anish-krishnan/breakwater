@@ -1,5 +1,6 @@
 #pragma once
 #include "Street.h"
+#include "CaptureCycles.h"
 #include <initializer_list>
 
 namespace bw {
@@ -72,8 +73,52 @@ struct Gait {
     double ground=0;
     Bone bones[12];
     double attention=0,lookYaw=0,lookPitch=0,plant=0;
-    double handCurl=0,palmTurn=0;
+    double handCurl=0,palmTurn=0,socialSmile=0;
 };
+
+namespace capture {
+// Sample in distance phase, including negative phases on the preceding
+// step. Wrap all four Catmull-Rom keys to preserve velocity at the seam.
+struct Swing { double angle[7]{}; };
+inline Swing sample(int take,double phase){
+    const double cycles=phase/(2.*pi);
+    const double key=(cycles-std::floor(cycles))*24.;
+    const int index=int(key);
+    const double t=key-index;
+    const auto& track=keys[take];
+    Swing pose;
+    for(int j=0;j<7;++j){
+        const double a=track[(index+23)%24][j],b=track[index%24][j];
+        const double c=track[(index+1)%24][j],d=track[(index+2)%24][j];
+        pose.angle[j]=.01*(b+.5*t*(c-a+t*(2.*a-5.*b+4.*c-d+t*(3.*(b-c)+d-a))));
+    }
+    return pose;
+}
+
+// Keep the authored hip, sole contacts and arm clearance of each scan.
+// The measured shoulder and elbow arcs are deliberately asynchronous.
+inline void locomotion(Gait& g,double phase,int style,double weight,double run=0.){
+    if(weight<=0.)return;
+    auto motion=sample(style%2,phase);
+    if(run>0.){
+        const auto jog=sample(2,phase);
+        for(int i=0;i<7;++i)motion.angle[i]+=(jog.angle[i]-motion.angle[i])*run;
+    }
+    auto& torso=g.bones[11];
+    torso.yaw+=weight*.67*(motion.angle[0]-torso.yaw-g.bones[0].yaw);
+    torso.roll+=weight*.64*(motion.angle[1]-torso.roll);
+    torso.pitch+=weight*motion.angle[6];
+    const double amplitude=.80+.045*(style%5);
+    for(int i=0;i<2;++i){
+        auto& arm=g.bones[3+i];
+        auto& elbow=g.bones[7+i];
+        const double pitch=-9.-14.*run+amplitude*motion.angle[2+2*i];
+        const double flex=26.+55.*run+.73*motion.angle[3+2*i];
+        arm.pitch+=weight*(pitch-arm.pitch);
+        elbow.pitch+=weight*(flex-elbow.pitch);
+    }
+}
+}
 // Carry the chest's translation on the scene component. Unreal can reproject
 // component motion, but has no previous positions for procedural vertices.
 inline V strideOffset(const Gait& g){
@@ -152,9 +197,13 @@ inline Goal foot(int style,int leg,double time,const Pose& root,bool local=false
 }
 } // namespace life
 
-// The active crosswalk role needs separate elbow and shoulder skin weights.
-// Keep the cast distribution identical and the seat offset tied to the mesh.
-constexpr int walkerLook(int style){return style==1?3:style==0?2:(style*5+3)%6;}
+// Keep the close-up cast and seat offsets. Exchange two distant outfits
+// to give a shop-side speaker the articulated right arm of Walker3.
+constexpr int walkerLook(int style){
+    if(style==1 || style==15)return 3;
+    if(style==12)return 0;
+    return style==0?2:(style*5+3)%6;
+}
 constexpr double seatedHeight(int style){
     constexpr double seated[]={.097,.069,.084,.151,.07,.076};
     return seated[walkerLook(style)];
@@ -268,6 +317,9 @@ inline Gait gait(int style,double time,const Drive::Pedestrian* reacting=nullptr
         g.bones[3+i]={{.014,.185*sideSign,.379},-8.+arm*(14.+style%5),0,-7.*sideSign};
         g.bones[7+i]={{0,0,-.307},19.+arm*6.+2.*std::sin(phase*2),0,0};
     }
+    const double freeSwing=(1.-idle)*(1.-fall)*(1.-brace)*
+                           (1.-(reacting?reacting->attention:0.));
+    capture::locomotion(g,phase,style,.88*freeSwing);
     if(reacting)for(int i=0;i<2;i++){
         const double flank=i?1.:-1.;
         g.bones[3+i].roll-=flank*(31.*brace+28.*fall);

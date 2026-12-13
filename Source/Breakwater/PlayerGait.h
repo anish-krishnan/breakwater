@@ -222,6 +222,10 @@ struct PlayerGait {
                          -flank*(2.+5.*run),-flank*(6.8+1.2*travel+3.4*run)-.52*lean};
             g.bones[7+i]={{0.,0.,-.307},13.+9.*travel+51.*run+arm*(6.+5.*run),0.,0.};
         }
+        // Use captured cycles during forward travel. Give the directional
+        // pose control through backpedals, tight turns and gestures.
+        const double balance=1.-life::smooth(std::abs(turnRate)/5.);
+        capture::locomotion(g,phase,1,reverse?0.:.91*balance*travel*(1.-focus),run);
         if(focus>0.){
             auto blend=[](double& value,double target,double weight){value+=(target-value)*weight;};
             auto& spine=g.bones[11];

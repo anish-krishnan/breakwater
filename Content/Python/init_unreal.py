@@ -19,6 +19,7 @@ if any(not unreal.EditorAssetLibrary.does_asset_exist("/Game/Materials/" + name)
     runpy.run_path(str(Path(__file__).with_name("build_material.py")))
 
 runpy.run_path(str(Path(__file__).with_name("scenery.py")))
+runpy.run_path(str(Path(__file__).with_name("vehicle.py")))
 
 # Optional one-shot viewport smoke test for launches through Epic.
 def start_viewport_test():
@@ -38,7 +39,7 @@ def start_viewport_test():
     bounded = timing or (stop.is_file() and (capture or walk or encounter))
     if stop.is_file():
         stop.unlink()
-    last = marker.with_name("Chase-24.png" if marker.with_name("InteractionsOnce").exists() else "Room-4.png")
+    last = marker.with_name("Chase-24.png" if marker.with_name("InteractionsOnce").exists() else "Room-5.png")
     if walk:
         last = marker.with_name("Footlight-136.png" if marker.with_name("ShadowOnce").is_file() else "Walk-347.png")
     if encounter:

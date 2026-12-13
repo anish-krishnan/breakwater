@@ -15,6 +15,7 @@ parser.add_argument('--promenade', action='store_true', help='Compare paving, fo
 parser.add_argument('--portraits', action='store_true', help='Compare six walkers and two crossing shots')
 parser.add_argument('--boulevard', action='store_true', help='Compare twilight road surfaces and wet gutters')
 parser.add_argument('--seafront', action='store_true', help='Compare wet streets on the driving circuit')
+parser.add_argument('--waterfront', action='store_true', help='Compare the new waterfront against the previous capture')
 parser.add_argument('--golden', action='store_true', help='Residents, furnished rooms and coastal lighting')
 parser.add_argument('--orbit', action='store_true', help='Show the playable camera and compare the waterfront')
 parser.add_argument('--compact', action='store_true', help='Use high quality JPEG previews via macOS sips')
@@ -48,6 +49,12 @@ if args.golden:
     shots = [(7, 'Rim light'), (6, 'Hair'), (5, 'Skin'), (10, 'Beard'), (9, 'Wavy hair'), (8,'Beanie'),
              (-2, 'Suite'), (-4, 'Reception'), (-3, 'Café'), (-1, 'Façade'),
              (18, 'Market'), (14, 'Bay'), (1, 'Boulevard')]
+
+if args.waterfront:
+    args.golden=True
+    shots=[(17,'Coupe'),(3,'Promenade'),(12,'Market'),(14,'Bay'),(1,'Boulevard'),
+           (-5,'Inside Azure'),(-4,'Reception'),(-2,'Suite'),(-3,'Café'),(-1,'Façade'),
+           (6,'Eyes'),(5,'Skin'),(7,'Rim light'),(10,'Beard'),(9,'Wavy hair'),(8,'Beanie')]
 
 def preview(path):
     if not args.compact:
@@ -89,7 +96,7 @@ for i, (num, label) in enumerate(shots):
     html += f'<div class="{frame}"' + (' hidden' if i else '') + '>'
     sizes = []
     for folder,kind in ((args.after,'new'), (args.before,'old')):
-        if num < 0 and kind == 'old':
+        if num < 0 and kind == 'old' and not (args.waterfront and num!=-5):
             break
         path = folder / (f'Walk-{-num:03}.png' if num < 0 else f'Chase-{num}.png')
         if args.golden and num<0:
@@ -99,7 +106,7 @@ for i, (num, label) in enumerate(shots):
         sizes.append(struct.unpack('>II', data[16:24]))
         fmt, data = preview(path)
         html += f'<div class="{kind}"><img alt="{label}, {kind} build" src="data:image/{fmt};base64,{base64.b64encode(data).decode()}"></div>'
-    if num < 0:
+    if len(sizes)==1:
         html += '</div>'
         continue
     assert sizes[0] == sizes[1], sizes
@@ -141,5 +148,8 @@ if args.seafront:
     html=html.replace('Moving traffic, people and foliage can differ between frames.',
         'Watch the curb, wheel paths and lane paint. The last view is a moving replay with slight camera drift. '
         'Traffic and pedestrians can differ between runs.')
+if args.waterfront:
+    html=html.replace('Replay comparison','Waterfront comparison').replace('MAC PLAYBACK','MAC PLAYBACK &nbsp; / &nbsp; WATERFRONT')
+    html=html.replace('New interior view from the Unreal viewport. Select a portrait or a street scene for the comparison slider.', 'New walkable lobby. From the boulevard, enter Azure under the LOBBY sign and follow the passage to reception.')
 args.output.write_text(html)
 print(args.output, args.output.stat().st_size)

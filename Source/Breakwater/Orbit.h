@@ -21,6 +21,7 @@ struct Orbit {
     static bool open(XY p){
         const double edge=lateral(p.x,p.y);
         if(edge>=-9.04 && edge<=8.82)return true;
+        if(azure::near(p.x,p.y) && azure::inside(p.x,p.y,.145))return true;
         if(p.y>8.)return p.x>56.01 && p.x<67.99 && p.y<37.28;
         if(p.y<-108.){
             if(p.y<-109.32)return p.y>-129.79 && p.x>25.21 && p.x<94.79;
@@ -37,15 +38,23 @@ private:
         double z,dz;
         double stop=1.;
 
+        bool clear(double t)const{
+            const auto p=origin+delta*t;
+            if(!open(p))return false;
+            // Clear the entrance lintel, pendant and chandelier at steep pitch.
+            if(!azure::near(p.x,p.y))return true;
+            const double top=p.y<azure::throat-.12?2.31:p.y<-9.12?1.992:2.75;
+            return z+dz*t<top;
+        }
         void architecture(){
             const int n=std::max(1,int(std::ceil(delta.magnitude()/.095)));
             for(int i=1;i<=n;++i){
                 double b=double(i)/n;
-                if(open(origin+delta*b))continue;
+                if(clear(b))continue;
                 double a=double(i-1)/n;
                 for(int j=0;j<6;++j){
                     const double mid=(a+b)*.5;
-                    if(open(origin+delta*mid))a=mid;
+                    if(clear(mid))a=mid;
                     else b=mid;
                 }
                 stop=a;

@@ -10,13 +10,19 @@ static constexpr Walk walks[]={
     {69,103,-7.70,14,1.36}, {-19,55,-92.30,21,1.32},
     {69,143,-92.30,102,1.25}, {-17,1,-107.32,7,1.2},
     {29,89,-107.32,90,1.46}, {95,145,-107.32,23,1.26},
-    {5,25,-107.32,34,1.2}, {107,144,-7.70,51,1.36}
+    // Companions walk abreast on the wide, shop-side pavement, a
+    // quarter step apart. Different stride lengths keep the feet out
+    // of sync. Their route clocks remain independent during a detour.
+    {22,57,-8.56,11.73,1.34}, {-18,18,-8.57,45.24,1.45}
 };
+static constexpr int companion(int i){
+    return i==4?15:i==15?4:i==5?14:i==14?5:-1;
+}
 
 // Reverse over a short interval rather than flipping the entire skeleton
 // in one frame. The crossing walkers still match Drive.h on the roadway.
 static double walkPace(int i){return i<2?1.45:i>=16?1.58:walks[i-2].speed;}
-static double walkStride(int i){return 1.217+.32*(walkPace(i)-1.2)+.018*(i%3);}
+static double walkStride(int i){return 1.217+.32*(walkPace(i)-1.2)+.018*(i%3)-(i==14?.031:0.);}
 static Pose walkRoute(int style,double time){
     const auto& w=walks[style<2?0:style-2];
     const double speed=walkPace(style);
@@ -219,7 +225,17 @@ void advancePerson(Pedestrian& p,int i,const Body& player){
     const bool resting=chatting || (i>=16 && offset.dot(offset)<.018 && !escaping);
     p.standing+=limit((resting && !down?1.:0.)-p.standing,-step*5.,step*4.);
     const bool delayed=resting || down || escaping || offset.dot(offset)>.16;
-    if(!delayed)p.pathTime+=step;
+    if(!delayed){
+        double rate=1.;
+        const int partner=companion(i);
+        if(crowdEnabled && partner>=0 && people[partner].active && !p.alarm){
+            // Match the other walker's progress after a stop. Ignore one
+            // simulation tick of lead from the sequential update order.
+            const double lag=people[partner].pathTime-p.pathTime;
+            if(std::abs(lag)>step*1.1)rate+=limit(lag*.36,-.25,.16);
+        }
+        p.pathTime+=step*rate;
+    }
     const Pose next=personRoute(i,p.pathTime);
     const XY goal=physics::at(next)+detour-pos;
     if(down){

@@ -22,7 +22,20 @@ static void rooms(){
     bw::frontages(walls,lit,reflections,&glass);
     const size_t count=glass.data.size()/6;
     assert(count>=48 && count<=72 && glass.data.size()%6==0);
-    assert((walls.data.size()+lit.data.size()+reflections.data.size())/3<130000);
+    // Includes the new walkable Azure lobby, cloth folds and lamps.
+    auto triangles=(walls.data.size()+lit.data.size()+reflections.data.size())/3;
+    std::printf("Furnished frontage budget: %zu triangles\n",triangles);
+    assert(triangles<165000);
+    // Verify physical sightlines, including the geometry appended after
+    // the bake. A sign, handle or opaque backing must not cap the portal.
+    bw::facadeDetail(walls,lit,reflections);
+    for(double x:{-.71,0.,.71})for(double z:{.29,1.21,1.81}){
+        bw::V eye(bw::azure::x+x,-8.55,z);
+        double wall=firstSurface(walls,eye,1.);
+        assert(wall>9.1 && wall<12.);
+        assert(firstSurface(reflections,eye,1.)>9.);
+        assert(firstSurface(lit,eye,1.)>9.);
+    }
     int north=0,south=0;
     for(size_t i=0;i<glass.data.size();i+=6){
         const auto& pane=glass.data[i];
@@ -43,7 +56,7 @@ static void rooms(){
             assert(vertex.n.z<-.999);
             ++lamps;
         }
-        assert(lamps==24);
+        assert(lamps==(std::abs(diagonal.x)>2.7?48:36));
     }
     assert(north>15 && south>15);
     std::printf("%zu furnished rooms with unobstructed glazing and down-facing lights\n",count);

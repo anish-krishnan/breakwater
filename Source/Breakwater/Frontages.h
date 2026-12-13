@@ -1,6 +1,7 @@
 #pragma once
 #include "Street.h"
 #include "Interiors.h"
+#include "AzurePlan.h"
 
 namespace bw {
 namespace port_arch {
@@ -49,6 +50,8 @@ inline void letter(Mesh& dest, V center, V axis, double size, char ch, RGB col){
         last=p;start=false;c+=2;
     }
 }
+#include "AzureLobby.inl"
+
 enum Style { Shop, Deco, Loft, Resort };
 struct Lot {
     const char* name;
@@ -312,14 +315,28 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
         for(int j=-11;j<=11;j++)rect(m,u+j*.096,-.563,.658,.069,.825,0x906447);
         for(double z:{.234,1.062})rect(m,u,-.556,z,2.305,.028,brass);
         rect(glow,u,-.548,1.095,2.303,.022,0xf0a955);
+        // Enamel tray of folded rack cards beside the registration book.
+        box(u-.889,-1.079,1.266,.316,.227,.126,brass);
+        for(int k=0;k<4;k++){
+            const double a=u-.891+.014*std::cos(k),v=-1.153+.048*k,z=1.55-.048*k;
+            const V lo=p(a-.115,v,1.325),hi=p(a-.115,v-.033,z);
+            m.quad(lo,hi,hi+axis*.23,lo+axis*.23,k%2?0xb97440:0x426c6a);
+            rect(m,a,v-.019,z-.023,.144,.016,bone);
+        }
         // Bound ledger, folded stationery and the front desk bell.
         box(u-.372,-.951,1.233,.56,.368,.06,0x78392b);
         box(u-.376,-.947,1.269,.507,.328,.016,bone);
         box(u-.378,-.947,1.28,.014,.33,.008,brass);
         V bell=p(u+.124,-.762,1.203),up(0,0,1);
-        m.pole(bell,bell+up*.03,.092,steel,8);
-        m.pole(bell+up*.03,bell+up*.106,.07,brass,8);
-        m.pole(bell+up*.106,bell+up*.136,.026,brass,6);
+        m.pole(bell,bell+up*.03,.092,steel,12);
+        for(int j=0;j<12;j++){
+            auto dome=[&](int k,double r,double h){
+                return bell+V(r*std::cos(k*pi/6),r*std::sin(k*pi/6),h);
+            };
+            m.quad(dome(j,.081,.03),dome(j+1,.081,.03),dome(j+1,.065,.081),dome(j,.065,.081),brass);
+            m.tri(dome(j,.065,.081),dome(j+1,.065,.081),bell+up*.112,brass);
+        }
+        m.pole(bell+up*.104,bell+up*.136,.021,brass,8);
         // Handblown green shade with an opal underside.
         V foot=p(u+.787,-.974,1.203);
         m.pole(foot,foot+up*.039,.151,brass,8);
@@ -332,6 +349,8 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
             for(int k:{-1,1})m.tri(foot+axis*(k*.237)+up*.404,arc(j+(k<0),k),arc(j+(k>0),k),brass);
         }
         glow.quad(arc(0,-1),arc(0,1),arc(8,1),arc(8,-1),0xffd892);
+        glow.quad(arc(0,-1),arc(0,-1)+up*.018,arc(0,1)+up*.018,arc(0,1),0xe09a52);
+        for(int k:{-1,1})m.pole(arc(0,k),arc(8,k),.011,brass,5);
     };
     auto cafe=[&](double u,int b){
         // Stepped back-bar bottles and shelf lights, facing the dark timber bar.
@@ -343,17 +362,26 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
             for(int k=-4;k<=4;k++){
                 const int variant=k+5+j+b;
                 const double a=u+.266*k+.022*std::sin(variant*7.),v=-2.544+.033*std::cos(variant*4.);
-                const double h=.163+.019*(variant%5),r=.054+.009*(variant%3);
-                const RGB tint=variant%3?0x43523a:0x733d27;
+                const double h=.143+.021*(variant%5),r=.046+.009*(variant%3);
+                constexpr RGB colors[]={0x6e3324,0x4e5733,0x284349,0x64461e,0x463331};
+                const RGB tint=colors[(variant+seed)%5];
                 // Three facets describe the visible half of each bottle.
                 // Keep the neck and label in the same opaque batch.
                 auto rim=[&](int n,double dz){
                     return p(a+r*std::cos(n*pi/3),v+r*std::sin(n*pi/3),z+.036+dz);
                 };
-                for(int n=0;n<3;n++)
+                for(int n=0;n<3;n++){
                     m.quad(rim(n,0),rim(n+1,0),rim(n+1,h),rim(n,h),tint);
-                rect(m,a,v+.018,z+.074+h,.048,.078,tint);
+                    auto neck=[&](int t){
+                        const V root=p(a,v,z+.036+h);
+                        return root+(rim(t,h)-root)*.38+V(0,0,.039);
+                    };
+                    m.quad(rim(n,h),rim(n+1,h),neck(n+1),neck(n),tint);
+                }
+                rect(m,a,v+.017,z+.096+h,.043,.052,tint);
+                rect(m,a,v+.024,z+.123+h,.051,.022,variant%2?0xa98156:0xad4331);
                 rect(m,a,v+r,z+.113,r,.067,variant%2?bone:0xcd8738);
+                rect(m,a,v+r+.006,z+.12,.031,.014,tint);
             }
         }
         box(u,-1.055,.665,2.719,.61,1.079,wood);
@@ -369,7 +397,9 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
                 guest(a,-.149,-1.67+.34*k,seed+b+1);
             }else{
                 m.pole(p(a,-.243,.126),p(a,-.243,.855),.053,steel,6);
-                m.pole(p(a,-.243,.823),p(a,-.243,.921),.234,accent,8);
+                m.pole(p(a,-.243,.133),p(a,-.243,.164),.198,steel,12);
+                m.pole(p(a,-.243,.819),p(a,-.243,.848),.236,0xc59d69,12);
+                m.pole(p(a,-.243,.848),p(a,-.243,.921),.231,textiles[(b+seed)%4],12);
             }
             m.pole(p(a,-.813,1.238),p(a,-.813,1.388),.055,bone,6);
         }
@@ -377,7 +407,11 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
 
     // Two and a half metres of open shop behind the street line. End returns
     // and a ceiling occlude the sun, without translucent layers on mobile.
-    box(0,-8.92,1.98,span,12.16,4.32,shade);
+    if(seed==1){
+        box(0,-12.8,1.98,span,4.4,4.32,shade);
+        for(int k:{-1,1})box(k*(edge-.86),-6.72,1.98,1.72,7.76,4.32,shade);
+        azureLobby(m,glow,panes);
+    }else box(0,-8.92,1.98,span,12.16,4.32,shade);
     // Stop the upper mass behind the occupied rooms. Close the roof,
     // party-wall ends and unlit bays separately, leaving real openings.
     const double middle=(height+base)*.5;
@@ -405,7 +439,9 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
         box(sideSign*(edge-.14),-1.36,1.81,.28,3.12,3.62,paint);
         box(sideSign*(edge-.14),.21,.45,.28,.045,.62,steel);
     }
-    rect(m,0,-2.80,1.64,span-.56,3.27,shop?0x815739:0x563b34);
+    if(seed==1){
+        for(int k:{-1,1})rect(m,k*4.055,-2.797,1.64,5.91,3.27,0x563b34);
+    }else rect(m,0,-2.80,1.64,span-.56,3.27,shop?0x815739:0x563b34);
     if(i<10){
         // The exposed end walls face the chase camera. Reeded veneer and
         // a wall-mounted menu give them a secondary scale at oblique angles.
@@ -530,9 +566,11 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
                     for(int r=0;r<5;r++)
                         box(side-k*.115,v+.05,1.75-r*.127,.018,.377-.03*(r%3),.028,bone);
                 }
-                rect(m,u,-2.74,1.31,1.76,2.42,black);
-                rect(panes,u,-2.72,1.34,1.52,2.22,0x374850);
-                for(int k:{-1,1})rect(m,u+k*.073,-2.69,1.29,.038,.51,0xeaaf70);
+                if(seed!=1){
+                    rect(m,u,-2.74,1.31,1.76,2.42,black);
+                    rect(panes,u,-2.72,1.34,1.52,2.22,0x374850);
+                    for(int k:{-1,1})rect(m,u+k*.073,-2.69,1.29,.038,.51,0xeaaf70);
+                }
             }
             if(entrance){
                 // A recessed entrance mat, two brass nosings and a threshold
@@ -546,8 +584,10 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
                     V end=a+axis*(w*.916);
                     m.quad(a,end,end+forward*.023,a+forward*.023,0x3f4140);
                 }
-                rect(m,u,-2.667,1.307,.056,2.334,0xa39581);
-                rect(m,u,-2.659,.376,1.49,.275,0x606468);
+                if(seed!=1){
+                    rect(m,u,-2.667,1.307,.056,2.334,0xa39581);
+                    rect(m,u,-2.659,.376,1.49,.275,0x606468);
+                }
                 for(int k:{-1,1}){
                     double c=u+k*(bayWidth*.5-.114);
                     // Brushed kickplates and hinges wrap onto the return.
@@ -556,18 +596,23 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
                 }
             }
             // Low brass pendant lights and grazing lights on the display jambs.
-            if((boutique || dining || deco) && i<7){
+            if(seed==1 && entrance){
+                glow.box(p(0,-1.467,3.323),1.087,.542,.031,0xffdda2);
+            }else if((boutique || dining || deco) && i<7){
                 int lamps=(dining && !entrance)?2:1;
                 for(int j=0;j<lamps;j++){
                     double c=u+(j-(lamps-1)*.5)*1.198;
                     double z=2.272+.082*((seed+b+j)%3),d=-.59;
                     m.pole(p(c,d,3.42),p(c,d,z+.209),.014,dark,3);
                     auto rim=[&](int t,double r,double h){
-                        return p(c+std::cos(t*pi/4)*r,d+std::sin(t*pi/4)*r,z+h);
+                        return p(c+std::cos(t*pi/7)*r,d+std::sin(t*pi/7)*r,z+h);
                     };
-                    for(int t=0;t<8;t++){
-                        m.quad(rim(t,.228,0),rim(t+1,.228,0),rim(t+1,.079,.21),rim(t,.079,.21),0xb78851);
-                        glow.tri(rim(t+1,.207,0),rim(t,.207,0),p(c,d,z-.126),0xffc779);
+                    for(int t=0;t<14;t++){
+                        m.quad(rim(t,.228,0),rim(t+1,.228,0),rim(t+1,.183,.146),rim(t,.183,.146),0xb78851);
+                        m.quad(rim(t,.183,.146),rim(t+1,.183,.146),rim(t+1,.049,.222),rim(t,.049,.222),0xc49862);
+                        m.quad(rim(t,.229,-.018),rim(t+1,.229,-.018),rim(t+1,.228,0),rim(t,.228,0),steel);
+                        glow.quad(rim(t,.172,-.047),rim(t+1,.172,-.047),rim(t+1,.219,-.018),rim(t,.219,-.018),0xf2b865);
+                        glow.tri(rim(t+1,.172,-.047),rim(t,.172,-.047),p(c,d,z-.06),0xffdc98);
                     }
                 }
                 rect(glow,u,-.067,2.552,bayWidth-.189,.028,0xffdcba);
@@ -675,8 +720,8 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
                 };
                 V lo=flap(k),hi=flap(k+1);
                 m.quad(hem(a+k*stepWidth*.25,3),hem(a+(k+1)*stepWidth*.25,3),hi,lo,cloth);
-                V piping=V(0,0,-.016);
-                m.quad(lo,hi,hi+piping,lo+piping,0xb29d7f);
+                V hemOffset=V(0,0,-.016);
+                m.quad(lo,hi,hi+hemOffset,lo+hemOffset,0xb29d7f);
             }
         }
         for(int k=-1;k<=1;k++){
