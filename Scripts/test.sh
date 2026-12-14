@@ -2,9 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p BuildOutput
+python3 Tests/FrameReportTests.py
 clang++ -std=c++17 -Wall -Wextra -Werror -ISource/Breakwater Tests/DriveTests.cpp -o BuildOutput/test
 BuildOutput/test
-for suite in PhoneQualityTests WaterfrontTests CoachworkTests EyelidTests CrowdMotionTests EncounterTests ActionPoseTests TrafficDetailTests TheftTests HandlingTests TouchTests AppleTVTests DrivingControlTests PlayerGaitTests OrbitTests VehicleFinishTests FacadeDetailTests WalkTests OnFootTests WalkthroughTests StreetWearTests RunoffTests DistrictTests LightingTests RoadTests HorizonTests TerrainTests TrafficTests SweepTests PanelTests ObjectTests InteractionTests WaterTests EffectsTests PeopleTests ArmTests ExpressionTests ComplexionTests SoakTests; do
+for path in Tests/*Tests.cpp; do
+  suite=$(basename "$path" .cpp)
+  if [[ "$suite" == DriveTests ]]; then continue; fi
   clang++ -O2 -std=c++17 -Wall -Wextra -Werror -ISource/Breakwater "Tests/$suite.cpp" -o "BuildOutput/$suite"
   "BuildOutput/$suite"
 done

@@ -68,7 +68,7 @@ struct OnFoot {
                 p=p+n*(std::min(dx,dy)+reach+bevel);
             }else circle(center+f*limit(x,-l,l)+r*limit(y,-w,w),bevel);
         };
-        for(int slot=0;slot<=6;++slot){
+        for(int slot=0;slot<=d.activeTraffic();++slot){
             const auto* c=slot?&d.cars[slot-1]:nullptr;
             const auto car=c?c->pose:d.car;
             const XY center=physics::at(car)+(c?c->velocity*predict:XY{});
@@ -130,7 +130,7 @@ struct OnFoot {
         if(!active || !d.parked)return -1;
         int best=-1;
         double score=100.;
-        for(int slot=0;slot<=6;++slot){
+        for(int slot=0;slot<=d.activeTraffic();++slot){
             if(!d.readyToEnter(slot))continue;
             const Pose car=slot?d.cars[slot-1].pose:d.car;
             const XY offset=physics::at(pose)-physics::at(car),f=physics::heading(car);

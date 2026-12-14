@@ -1,9 +1,10 @@
 // Indirect lighting for dynamic subjects. Sample a full sphere with the same
 // ray directions in every cell to keep noise stationary as a subject moves.
-V actorIrradiance(V point,const std::vector<V>& directions){
+V actorIrradiance(V point,const std::vector<Direction>& directions){
     constexpr float range=15.f;
     V reference,loss;
-    for(V d:directions){
+    for(auto& path:directions){
+        V d=path.primary;
         // Downward rays see a darker source. Do not inject artificial blue
         // sky through the asphalt, which is a separate runtime road surface.
         const float w=1.f+.43f*d.z;
@@ -11,10 +12,9 @@ V actorIrradiance(V point,const std::vector<V>& directions){
         reference=reference+sky*w;
         Ray ray(point,d,range);
         ray.trace();
-        if(ray.index>=0)loss=loss+blockedLight(ray,sky,range)*w;
+        if(ray.index>=0)loss=loss+blockedLight(ray,sky,range,path.secondary)*w;
         else if(d.z<0 && point.z<-d.z*range){
-            float t=point.z/(-d.z*range);
-            loss=loss+(sky-V(.17,.18,.19))*(w*(1.-t*t)/(1.+1.42*t));
+            loss=loss+(sky-V(.17,.18,.19))*(w*falloff(point.z/(-d.z),range));
         }
     }
     // Unreal still supplies dynamic direct light. Keep part of its energy
@@ -26,11 +26,11 @@ V actorIrradiance(V point,const std::vector<V>& directions){
 }
 void bakeActors(){
     using Probes=LightProbes;
-    std::vector<V> directions;
+    std::vector<Direction> directions;
     constexpr int rays=48;
     for(int j=0;j<rays;++j){
         double z=1.-2.*(j+.5)/rays,r=std::sqrt(1.-z*z),angle=j*2.3999632297;
-        directions.emplace_back(r*std::cos(angle),r*std::sin(angle),z);
+        directions.push_back({V(r*std::cos(angle),r*std::sin(angle),z),cosineSample(j)});
     }
     std::vector<uint8_t> pixels(3*Probes::cells);
     parallel(Probes::cells,[&](int i){

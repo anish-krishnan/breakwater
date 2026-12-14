@@ -54,8 +54,134 @@ class Graph:
         ue.log("Breakwater saved " + self.mat.get_name())
 
 
+def reflections(g, sky, masks):
+    station = g.node(ue.MaterialExpressionVectorParameter, -1500, 2100,
+                     parameter_name="PortStation", default_value=ue.LinearColor(0., 0., 1., 0.))
+    atlas = g.node(ue.MaterialExpressionTextureObject, -1500, 2380,
+                   texture=sky, sampler_type=sampler.SAMPLERTYPE_MASKS)
+    ray = g.node(ue.MaterialExpressionReflectionVectorWS, -1500, 2660)
+    # Subtract in Unreal's world coordinate space before converting to
+    # ordinary material floats. Relative positions stay within the car.
+    pixel = g.node(ue.MaterialExpressionWorldPosition, -1900, 3300)
+    origin = g.node(ue.MaterialExpressionActorPositionWS, -1900, 3500)
+    local = g.node(ue.MaterialExpressionSubtract, -1520, 3300)
+    for source, pin in [(pixel, "A"), (origin, "B")]:
+        if not edit.connect_material_expressions(source, "", local, pin):
+            raise RuntimeError("Could not build vehicle-relative reflection origin")
+    contacts = {}
+    for index, key in enumerate(("AdjacentA", "FinishA", "AdjacentB", "FinishB")):
+        param = g.node(ue.MaterialExpressionVectorParameter, -1750, 3750 + index * 250,
+                       parameter_name=key, default_value=ue.LinearColor(0., 0., 0., 0.))
+        contacts[key] = param
+        contacts[key + "W"] = (param, "A")
+    radiance = g.shader("Street probes and nearby traffic", 3, 3150, """
+        float2 along = float2(Route.z, HeadingY);
+        float2 rightAxis = float2(-along.y,along.x);
+        float across = dot(Ray.xy,rightAxis);
+        float lateral = clamp(Route.y,-8.8,8.8);
+        float travel = min(32.0,(10.4 - sign(across)*lateral) / max(0.1,abs(across)));
+        // For downward reflections the road acts as a distant diffuse plane.
+        // Fade parallax near the nadir to avoid stretching the road texture.
+        float shift = smoothstep(-0.46,0.02,Ray.z);
+        float3 target = Ray * travel + float3(rightAxis * (shift*lateral),0.0);
+        float t = frac(Route.x);
+        float3 env = 0;
+        [unroll] for(int ix=0;ix<2;ix++){
+            float stationID = frac((floor(Route.x)+ix)/128.0)*128.0;
+            float2 tile = float2(frac(stationID/16.0)*16.0,floor(stationID/16.0));
+            float3 v = target + float3(along * (shift*(t-ix)*4.76742),0.0);
+            v /= max(0.0001,dot(abs(v),float3(1,1,1)));
+            float2 oct = (v.z>=0.0) ? v.xy : (1.0-abs(v.yx)) *
+                         float2(v.x>=0.0 ? 1.0 : -1.0, v.y>=0.0 ? 1.0 : -1.0);
+            float2 lookup = (tile + 0.5 + oct*0.46875)*float2(0.0625,0.125);
+            float lod = min(2.0,0.22 + 1.58*Maps.g + 0.18*Maps.r);
+            float3 enc = Texture2DSampleLevel(SkyMap,SkyMapSampler,lookup,lod).rgb;
+            env += enc * enc * (ix==0 ? 1.0-t : t);
+        }
+        // Trace two oriented silhouettes in metres over the probe.
+        // Intersect the nearer visible side or end of the bounding box,
+        // then shape the roof and wheel openings in vehicle coordinates.
+        float nearest = 21.0;
+        [unroll] for(int j=0;j<2;j++){
+            float roof = (j==0) ? FinishAW : FinishBW;
+            [branch] if(roof>0.0){
+                float3 frame = (j==0) ? AdjacentA : AdjacentB;
+                float2 axis = float2(frame.z, (j==0) ? AdjacentAW : AdjacentBW);
+                float2 sideAxis = float2(-axis.y,axis.x);
+                float3 p = LocalCm*.01;
+                float2 q = p.xy-frame.xy;
+                float2 eye = float2(dot(q,axis),dot(q,sideAxis));
+                float2 d = float2(dot(Ray.xy,axis),dot(Ray.xy,sideAxis));
+                float2 r = float2(2.26,1.0);
+                float2 inv = (step(0.0,d)*2.-1.)/max(abs(d),.0001);
+                float2 entry = -eye*inv-r*abs(inv);
+                float2 leave = -eye*inv+r*abs(inv);
+                float range = max(entry.x,entry.y);
+                float exitAt = min(leave.x,leave.y);
+                [branch] if(range>0.0 && range<nearest && range<exitAt+.1){
+                    float2 hit = eye+range*d;
+                    float z = p.z+Ray.z*range;
+                    float width = .026+range*(.008+.022*Maps.g);
+                    float wagon = step(1.54,roof);
+                    float belt = .933+.11*wagon-.026*hit.x;
+                    float top = belt+(roof-belt)*(1.-smoothstep(.53+.47*wagon,1.59+.33*wagon,abs(hit.x+.14)));
+                    float cover = smoothstep(.12-width,.12+width,z)*(1.-smoothstep(top-width,top+width,z));
+                    cover *= smoothstep(-width,width,exitAt-range)*(1.-smoothstep(11.,18.,length(frame.xy)));
+                    float3 tint = (j==0) ? FinishA : FinishB;
+                    float3 body = tint*(.24+.51*smoothstep(.23,belt,z))+.025;
+                    body = lerp(body,float3(.055,.09,.117),smoothstep(belt-width,belt+width,z));
+                    float wheel = length(float2(abs(hit.x-.03)-1.32,z-.353));
+                    body *= 1.-.88*(1.-smoothstep(.32-width,.35+width,wheel))*step(entry.x,entry.y);
+                    env = lerp(env,body,cover);
+                    if(cover>.35)nearest=range;
+                }
+            }
+        }
+        return 4.0*env;
+    """, Route=station, HeadingY=(station, "A"), Ray=ray, Maps=masks,
+        SkyMap=atlas, LocalCm=local, **contacts)
+    return radiance, ray
+
+
+def glazing(sky):
+    name = "M_TouringGlass"
+    if assets.does_asset_exist(folder + "/" + name):
+        return
+    tools = ue.AssetToolsHelpers.get_asset_tools()
+    g = Graph(tools.create_asset(name, folder, ue.Material, ue.MaterialFactoryNew()))
+    g.mat.set_editor_property("blend_mode", ue.BlendMode.BLEND_TRANSLUCENT)
+    g.mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
+    g.mat.set_editor_property("two_sided", False)
+    maps = g.node(ue.MaterialExpressionConstant3Vector, -1600, 2900,
+                  constant=ue.LinearColor(0., .068, 1., 1.))
+    surface = g.node(ue.MaterialExpressionTextureCoordinate, -1640, 1300)
+    radiance, ray = reflections(g, sky, maps)
+    view = g.node(ue.MaterialExpressionCameraVectorWS, -1550, 1100)
+    fresnel = g.shader("Laminated glass", 1, 120, """
+        float f = 1.-sqrt(saturate(.5+.5*dot(Ray,ToEye)));
+        return .064+.936*f*f*f*f*f;
+    """, Ray=ray, ToEye=view)
+    opacity = g.shader("Tint and rear heater", 1, 420, """
+        // Surface.x identifies the pane, y is height in undamaged local space.
+        float rear = step(2.5,Surface.x);
+        float density = .215+.082*step(1.5,Surface.x)+.096*rear;
+        float track = Surface.y*56.;
+        float conductor = 1.-smoothstep(.008,.035,abs(frac(track)-.5));
+        density += rear*.28*conductor*(1.-smoothstep(.06,.3,fwidth(track)));
+        density += .115*(1.-step(1.5,Surface.x))*smoothstep(1.035,1.097,Surface.y);
+        return lerp(density,1.,Reflectance);
+    """, Surface=surface, Reflectance=fresnel)
+    g.output(mp.MP_OPACITY, opacity)
+    # Unreal applies the alpha after emissive. Compensate once so normal
+    # incidence retains its dielectric reflectance even on the clear screen.
+    g.output(mp.MP_EMISSIVE_COLOR, g.shader("Glass reflection", 3, 740, """
+        return float3(.012,.021,.024) + Light*float3(.89,.975,1.)*Reflectance/max(.2,Coverage);
+    """, Light=radiance, Reflectance=fresnel, Coverage=opacity))
+    g.save()
+
+
 def paint():
-    path = folder + "/M_CoachPaint"
+    path = folder + "/M_TouringPaint"
     if not assets.does_asset_exist(folder + "/T_CarSky"):
         ue.log_warning("Vehicle probe atlas missing, retaining the installed body finish.")
         return
@@ -65,6 +191,7 @@ def paint():
         if sky.get_editor_property(key) != value:
             sky.set_editor_property(key, value)
     assets.save_loaded_asset(sky)
+    glazing(sky)
     if assets.does_asset_exist(path):
         return
     # Retain the template's normal map, tint, light mask, brake gain and AO.
@@ -75,11 +202,6 @@ def paint():
     masks = g.sample("Body_MRA", sampler.SAMPLERTYPE_MASKS, 1610)
     bounce = g.node(ue.MaterialExpressionVectorParameter, -1500, 1850,
                     parameter_name="PortIrradiance", default_value=ue.LinearColor(1., 1., 1., 1.))
-    station = g.node(ue.MaterialExpressionVectorParameter, -1500, 2100,
-                     parameter_name="PortStation", default_value=ue.LinearColor(0., 0., 1., 0.))
-    atlas = g.node(ue.MaterialExpressionTextureObject, -1500, 2380,
-                   texture=sky, sampler_type=sampler.SAMPLERTYPE_MASKS)
-    ray = g.node(ue.MaterialExpressionReflectionVectorWS, -1500, 2660)
     view = g.node(ue.MaterialExpressionCameraVectorWS, -1500, 2820)
     uv = g.node(ue.MaterialExpressionTextureCoordinate, -1500, 2980)
     # Flakes live in UV space through suspension travel and panel deformation.
@@ -106,30 +228,8 @@ def paint():
     # A dielectric lobe over the lit base, evaluated in the mobile forward
     # pass. Keep native shadowed sun highlights. The probes supply only the
     # district reflection, including the lower hemisphere on the doors.
-    g.output(mp.MP_EMISSIVE_COLOR, g.shader("Local clear coat and smoked glass", 3, 2300, """
-        float2 along = float2(Route.z, HeadingY);
-        float2 rightAxis = float2(-along.y,along.x);
-        float across = dot(Ray.xy,rightAxis);
-        float lateral = clamp(Route.y,-8.8,8.8);
-        float travel = min(32.0,(10.4 - sign(across)*lateral) / max(0.1,abs(across)));
-        // For downward reflections the road acts as a distant diffuse plane.
-        // Fade parallax near the nadir to avoid stretching the road texture.
-        float shift = smoothstep(-0.46,0.02,Ray.z);
-        float3 target = Ray * travel + float3(rightAxis * (shift*lateral),0.0);
-        float t = frac(Route.x);
-        float3 env = 0;
-        [unroll] for(int ix=0;ix<2;ix++){
-            float stationID = frac((floor(Route.x)+ix)/128.0)*128.0;
-            float2 tile = float2(frac(stationID/16.0)*16.0,floor(stationID/16.0));
-            float3 v = target + float3(along * (shift*(t-ix)*4.76742),0.0);
-            v /= max(0.0001,dot(abs(v),float3(1,1,1)));
-            float2 oct = (v.z>=0.0) ? v.xy : (1.0-abs(v.yx)) *
-                         float2(v.x>=0.0 ? 1.0 : -1.0, v.y>=0.0 ? 1.0 : -1.0);
-            float2 lookup = (tile + 0.5 + oct*0.46875)*float2(0.0625,0.125);
-            float lod = min(2.0,0.22 + 1.58*Maps.g + 0.18*Maps.r);
-            float3 enc = Texture2DSampleLevel(SkyMap,SkyMapSampler,lookup,lod).rgb;
-            env += enc * enc * (ix==0 ? 1.0-t : t);
-        }
+    env, ray = reflections(g, sky, masks)
+    g.output(mp.MP_EMISSIVE_COLOR, g.shader("Dielectric clear coat", 3, 2300, """
         float edge = 1.0 - sqrt(saturate(0.5 + 0.5*dot(Ray,ToEye)));
         float fresnel = 0.044 + 0.956*edge*edge*edge*edge*edge;
         // Dark glass can share the metallic mask with painted trim.
@@ -137,9 +237,8 @@ def paint():
         float dark = 1.0 - smoothstep(0.025,0.11,max(Colour.r,max(Colour.g,Colour.b)));
         float glass = dark * (1.0 - smoothstep(0.15,0.52,Maps.g));
         float3 coat = fresnel * lerp(0.76*Maps.r, float3(1.35,1.47,1.52), glass);
-        return Lamps + env * (4.0 * max(Maps.b,0.68*glass)) * coat;
-    """, Route=station, HeadingY=(station, "A"), Ray=ray, ToEye=view, Maps=masks,
-        SkyMap=atlas, Lamps=lights, Colour=base))
+        return Lamps + env * max(Maps.b,0.68*glass) * coat;
+    """, Ray=ray, ToEye=view, Maps=masks, env=env, Lamps=lights, Colour=base))
     g.save()
 
 

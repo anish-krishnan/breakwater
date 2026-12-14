@@ -73,13 +73,20 @@ struct Gait {
     double ground=0;
     Bone bones[12];
     double attention=0,lookYaw=0,lookPitch=0,plant=0;
-    double handCurl=0,palmTurn=0,socialSmile=0;
+    double palmTurn=0,socialSmile=0,speaking=0;
 };
 
 namespace capture {
 // Sample in distance phase, including negative phases on the preceding
 // step. Wrap all four Catmull-Rom keys to preserve velocity at the seam.
-struct Swing { double angle[7]{}; };
+struct Swing {
+    double value[ChannelCount]{};
+    // Correct the free-foot arc only. The contact envelope has zero slope
+    // at both ends and takes precedence over the performer's floor level.
+    double clearance(int leg,double weight)const{
+        return 1.+weight*limit((value[LeftLiftCm+leg]-8.)*.019,-.21,.17);
+    }
+};
 inline Swing sample(int take,double phase){
     const double cycles=phase/(2.*pi);
     const double key=(cycles-std::floor(cycles))*24.;
@@ -87,34 +94,39 @@ inline Swing sample(int take,double phase){
     const double t=key-index;
     const auto& track=keys[take];
     Swing pose;
-    for(int j=0;j<7;++j){
+    for(int j=0;j<ChannelCount;++j){
         const double a=track[(index+23)%24][j],b=track[index%24][j];
         const double c=track[(index+1)%24][j],d=track[(index+2)%24][j];
-        pose.angle[j]=.01*(b+.5*t*(c-a+t*(2.*a-5.*b+4.*c-d+t*(3.*(b-c)+d-a))));
+        pose.value[j]=.01*(b+.5*t*(c-a+t*(2.*a-5.*b+4.*c-d+t*(3.*(b-c)+d-a))));
     }
     return pose;
 }
 
-// Keep the authored hip, sole contacts and arm clearance of each scan.
-// The measured shoulder and elbow arcs are deliberately asynchronous.
-inline void locomotion(Gait& g,double phase,int style,double weight,double run=0.){
-    if(weight<=0.)return;
+inline Swing stride(int style,double phase,double run){
     auto motion=sample(style%2,phase);
     if(run>0.){
         const auto jog=sample(2,phase);
-        for(int i=0;i<7;++i)motion.angle[i]+=(jog.angle[i]-motion.angle[i])*run;
+        for(int i=0;i<ChannelCount;++i)motion.value[i]+=(jog.value[i]-motion.value[i])*run;
     }
+    return motion;
+}
+
+inline void locomotion(Gait& g,const Swing& motion,int style,double weight,double run=0.){
+    if(weight<=0.)return;
+    const auto& key=motion.value;
     auto& torso=g.bones[11];
-    torso.yaw+=weight*.67*(motion.angle[0]-torso.yaw-g.bones[0].yaw);
-    torso.roll+=weight*.64*(motion.angle[1]-torso.roll);
-    torso.pitch+=weight*motion.angle[6];
+    torso.yaw+=weight*.67*(key[ChestYaw]-torso.yaw-g.bones[0].yaw);
+    torso.roll+=weight*.64*(key[ChestRoll]-torso.roll);
+    torso.pitch+=weight*key[TrunkPitch];
+    g.lookPitch+=weight*(key[HeadPitch]-key[TrunkPitch]);
     const double amplitude=.80+.045*(style%5);
     for(int i=0;i<2;++i){
         auto& arm=g.bones[3+i];
         auto& elbow=g.bones[7+i];
-        const double pitch=-9.-14.*run+amplitude*motion.angle[2+2*i];
-        const double flex=26.+55.*run+.73*motion.angle[3+2*i];
+        const double pitch=-9.-14.*run+amplitude*key[LeftArm+2*i];
+        const double flex=26.+55.*run+.73*key[LeftElbow+2*i];
         arm.pitch+=weight*(pitch-arm.pitch);
+        arm.roll+=weight*limit(.51*key[LeftArmRoll+i],-3.4,3.4);
         elbow.pitch+=weight*(flex-elbow.pitch);
     }
 }
@@ -127,6 +139,14 @@ inline V strideOffset(const Gait& g){
 }
 inline bool updateStride(int frame,int index,double rangeSquared,double depth){
     if(frame==1 || rangeSquared<30.*30.)return true;
+    // Skin the extended cast at full rate while close. For the other
+    // shore, stagger updates and skip poses outside the camera cone.
+    // Keep a generous margin around the view for shadows and fast pans.
+    if(index>=16){
+        if(rangeSquared>45.*45. && depth<.28*std::sqrt(rangeSquared)-12.)return false;
+        const int interval=rangeSquared>100.*100.?6:rangeSquared>58.*58.?4:2;
+        return (frame+index)%interval==0;
+    }
     // Keep the full shadow range and a margin for the low evening sun.
     // Resume before the walker can enter the view, even during a turn.
     if(rangeSquared>100.*100. && depth < -18.)return false;
@@ -162,7 +182,8 @@ inline Basis roll(double a){
     return {{1,0,0},{0,c,-s},{0,s,c}};
 }
 struct Goal {V position;Basis orientation;};
-inline Goal foot(int style,int leg,double time,const Pose& root,bool local=false,double ground=0.){
+inline Goal foot(int style,int leg,double time,const Pose& root,bool local=false,double ground=0.,
+                 double clearance=1.){
     // Pin the shoe to a fixed point in the world for 60% of the gait
     // cycle. Sample both footfalls analytically, including through turns.
     const double period=stride(style)/pace(style);
@@ -184,7 +205,7 @@ inline Goal foot(int style,int leg,double time,const Pose& root,bool local=false
         p.x+=(next.x-p.x)*blend;
         p.y+=(next.y-p.y)*blend;
         p.yaw+=(next.yaw-p.yaw)*blend;
-        lift=.052*std::pow(std::sin(pi*u),2);
+        lift=.052*clearance*std::pow(std::sin(pi*u),2);
         tilt=-34.-6.*smooth(u/.21)+51.*smooth((u-.21)/.69);
     }
     // Pivot the sole about the heel during load and the toe at push-off.
@@ -200,6 +221,14 @@ inline Goal foot(int style,int leg,double time,const Pose& root,bool local=false
 // Keep the close-up cast and seat offsets. Exchange two distant outfits
 // to give a shop-side speaker the articulated right arm of Walker3.
 constexpr int walkerLook(int style){
+    // Avoid repeating the same scan on both sides of a walking pair.
+    if(style==20)return 5;
+    if(style==36)return 4;
+    if(style==37)return 1;
+    if(Drive::atCounter(style)){
+        constexpr int service[]={1,3,3,5,4,3};
+        return service[style-Drive::firstCounter];
+    }
     if(style==1 || style==15)return 3;
     if(style==12)return 0;
     return style==0?2:(style*5+3)%6;
@@ -228,13 +257,20 @@ inline Gait gait(int style,double time,const Drive::Pedestrian* reacting=nullptr
     const double gaze=reacting?reacting->turnHead*life::degrees:0.;
     const double phase=life::cycle(style,time)*2*pi;
     const double idle=reacting?life::smooth(reacting->standing):0.;
-    const double twist=(1.-idle)*(1.-fall)*4.4*std::cos(phase);
-    const double sway=(1.-idle)*(1.-fall)*-.024*std::sin(phase);
-    const auto hipBasis=life::yaw(twist/life::degrees);
+    const double walking=(1.-idle)*(1.-fall);
+    const double freeSwing=walking*(1.-brace)*(1.-(reacting?reacting->attention:0.));
+    const auto motion=capture::sample(style%2,phase);
+    const double twist=walking*4.4*std::cos(phase)+
+        .66*freeSwing*(motion.value[capture::HipYaw]-4.4*std::cos(phase));
+    const double sway=walking*-.024*std::sin(phase)+
+        .55*freeSwing*(.01*motion.value[capture::SwayCm]+.024*std::sin(phase));
+    const double drop=.61*freeSwing*motion.value[capture::HipRoll];
+    const auto hipBasis=life::yaw(twist/life::degrees)*life::roll(drop/life::degrees);
     // Lead the descent into the crosswalk and wait for the trailing shoe
     // to clear the curb on the way up, avoiding a late hip drop at contact.
     const double support=!reacting && style<2?life::surface(style,std::max(0.,std::abs(g.root.y)-.4)):g.ground;
     double height=support+.893-.013*std::cos(2*phase-.27);
+    height+=.56*freeSwing*(.01*motion.value[capture::RiseCm]+.013*std::cos(2*phase-.27));
     // The scans have different fabric bulk below the hip. Lower the
     // seated hips to support the garment as well as both heels.
     const double seat=seatedHeight(style);
@@ -242,7 +278,7 @@ inline Gait gait(int style,double time,const Drive::Pedestrian* reacting=nullptr
     life::Goal goals[2];
     V hips[2],delta[2];
     for(int i=0;i<2;i++){
-        goals[i]=life::foot(style,i,time,g.root,reacting!=nullptr,ground);
+        goals[i]=life::foot(style,i,time,g.root,reacting!=nullptr,ground,motion.clearance(i,freeSwing));
         if(reacting){
             // Bend the knees under a flinch. During a fall let the heels
             // lead, holding an asymmetric seated pose until it is safe
@@ -270,18 +306,14 @@ inline Gait gait(int style,double time,const Drive::Pedestrian* reacting=nullptr
         const double blend=std::max(0.,.018-std::abs(height-cap));
         height=std::min(height,cap)-blend*blend/.072;
     }
-    g.bones[0]={{0,sway,height-g.ground},0,twist,0};
+    g.bones[0]={{0,sway,height-g.ground},0,twist,drop};
     g.bones[11]={{0,0,.135},-2.1,-twist*2.12,-1.45*std::sin(phase)};
     if(reacting){
         g.attention=std::max(reacting->attention,fall);
         g.lookYaw=.64*gaze*(1.-fall);
-        // A brief nod acknowledges the greeting. Stagger the two head
-        // movements and absorb a surprise in the chest before the hips.
+        // A brief nod acknowledges the greeting.
         const double nod=life::smooth((2.45-reacting->conversation)/.42);
-        const double shock=life::smooth(reacting->recoil/.34)*(1.-fall);
-        g.lookPitch=-7.*brace-15.*fall+10.*shock-10.*std::sin(pi*nod)*idle;
-        g.bones[11].pitch+=22.*shock;
-        g.bones[11].yaw+=(style%2?14.:-14.)*shock;
+        g.lookPitch=-7.*brace-15.*fall-10.*std::sin(pi*nod)*idle;
         const double flank=style%2?1.:-1.;
         g.bones[11].yaw+=.36*gaze*(1.-fall);
         g.bones[11].pitch+=-14.*brace+39.*fall;
@@ -317,9 +349,8 @@ inline Gait gait(int style,double time,const Drive::Pedestrian* reacting=nullptr
         g.bones[3+i]={{.014,.185*sideSign,.379},-8.+arm*(14.+style%5),0,-7.*sideSign};
         g.bones[7+i]={{0,0,-.307},19.+arm*6.+2.*std::sin(phase*2),0,0};
     }
-    const double freeSwing=(1.-idle)*(1.-fall)*(1.-brace)*
-                           (1.-(reacting?reacting->attention:0.));
-    capture::locomotion(g,phase,style,.88*freeSwing);
+    capture::locomotion(g,motion,style,.88*freeSwing);
+    g.bones[11].roll-=.91*drop;
     if(reacting)for(int i=0;i<2;i++){
         const double flank=i?1.:-1.;
         g.bones[3+i].roll-=flank*(31.*brace+28.*fall);
@@ -348,7 +379,7 @@ inline Gait gait(int style,double time,const Drive::Pedestrian* reacting=nullptr
 inline Mesh person(int style,int part){
     using life::loft;
     Mesh m;
-    const auto& c=life::looks[style];
+    const auto& c=life::looks[style%(sizeof(life::looks)/sizeof(life::looks[0]))];
     const double sign=part%2?-1.:1.;
     const bool fitted=style%2==1, jacket=style==5||style==6||style==13;
     const RGB shoe=style%3==0?0x262a31:0xddd6c6,sole=0xbeb4a4;

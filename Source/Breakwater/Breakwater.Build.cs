@@ -3,9 +3,9 @@ public class Breakwater : ModuleRules {
     public Breakwater(ReadOnlyTargetRules target) : base(target) {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         if (target.bBuildEditor) PrivateDependencyModuleNames.Add("UATHelper");
-        PrivateDependencyModuleNames.Add("RenderCore");
+        PrivateDependencyModuleNames.AddRange(new [] { "RenderCore", "SlateCore" });
         if (target.Platform == UnrealTargetPlatform.IOS) {
-            PrivateDependencyModuleNames.Add("ApplicationCore");
+            PrivateDependencyModuleNames.AddRange(new [] { "ApplicationCore", "RHI", "Renderer" });
             PublicFrameworks.Add("UIKit");
             AdditionalPropertiesForReceipt.Add("IOSPlugin",
                 System.IO.Path.Combine(ModuleDirectory, "IOS", "AppleTV_UPL.xml"));

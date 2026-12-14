@@ -53,8 +53,8 @@ def get(name):
 for key in refreshed:
     get(key)
 
-def build(label,scan,scale,bias):
-    name="M_"+label
+def build(label,scan,scale,bias,variant=""):
+    name="M_"+label+variant
     if assets.does_asset_exist(folder+"/"+name):
         return
     mat=tools.create_asset(name,folder,ue.Material,ue.MaterialFactoryNew())
@@ -70,8 +70,25 @@ def build(label,scan,scale,bias):
     def emit(a,attr,out=""):
         if not edit.connect_material_property(a,out,attr):
             raise RuntimeError(name+" invalid output")
+    def save_material():
+        edit.recompile_material(mat)
+        if not assets.save_loaded_asset(mat):
+            raise RuntimeError("Failed saving "+name)
+        ue.log("Breakwater saved "+name)
     mc=ue.MaterialSamplerType
-    if label in ("Fan","SmokeFilm","Shopfront","Enamel","Smoked","Curtain","ApartmentGlass"):
+    def expression(description,dimensions,x,y,code,**sources):
+        pins=[]
+        for pin_name in sources:
+            pin=ue.CustomInput()
+            pin.set_editor_property("input_name",pin_name)
+            pins.append(pin)
+        out=node(ue.MaterialExpressionCustom,x,y,description=description,
+                 output_type=getattr(ue.CustomMaterialOutputType,"CMOT_FLOAT"+str(dimensions)),
+                 inputs=pins,code=code)
+        for pin_name,value in sources.items():
+            link(value,out,pin_name)
+        return out
+    if label in ("Fan","Fronds","SmokeFilm","Shopfront","Enamel","Smoked","Curtain","ApartmentGlass"):
         def constant(value):
             return node(ue.MaterialExpressionConstant,-290,10,r=value)
         def vector(x,y,z):
@@ -106,24 +123,47 @@ def build(label,scan,scale,bias):
             atlas=node(ue.MaterialExpressionTextureSample,-680,955,texture=get("T_Marina"))
             link(uv,atlas,"UVs")
             return atlas
-        if label=="Fan":
+        if label in ("Fan","Fronds"):
             emit(tint,mp.MP_BASE_COLOR)
-            emit(constant(.54),mp.MP_ROUGHNESS)
-            emit(scale_v(tint,constant(.115)),mp.MP_EMISSIVE_COLOR)
-            # Two gusts move the crown. Small plants and the trunk stay fixed.
+            # Gusts travel east across the avenue, with smaller eddies
+            # bending individual groups of pinnae.
             position=node(ue.MaterialExpressionWorldPosition,-1700,120)
             time=node(ue.MaterialExpressionTime,-1460,720)
             def dot(v):
                 return binary(ue.MaterialExpressionDotProduct,position,v)
-            height=node(ue.MaterialExpressionSaturate,-1000,420)
-            link(add_v(dot(vector(0,0,.00285)),constant(-1.27)),height,"")
             def gust(v,speed):
                 wave=node(ue.MaterialExpressionSine,-560,650)
                 link(add_v(dot(v),scale_v(time,constant(speed))),wave,"")
                 return wave
-            a=scale_v(gust(vector(.00042,.00024,.00043),.18),vector(3.2,1.62,.76))
-            b=scale_v(gust(vector(.0007,-.00085,.0012),.38),vector(1.1,-.93,.74))
-            emit(scale_v(height,add_v(a,b)),mp.MP_WORLD_POSITION_OFFSET)
+            if label=="Fronds":
+                flex=node(ue.MaterialExpressionMultiply,-1050,-640,const_b=1.)
+                link(tint,flex,"A","A")
+                broad=scale_v(gust(vector(-.00057,.00018,.00013),.22),vector(9.8,-2.2,2.4))
+                flutter=scale_v(gust(vector(-.0026,.0011,.0017),.94),vector(1.8,-1.6,2.1))
+                emit(scale_v(flex,add_v(broad,flutter)),mp.MP_WORLD_POSITION_OFFSET)
+                # The two-sided opaque pass handles direct and indirect
+                # lighting. Add thin-leaf transmission only towards the sun.
+                normal=node(ue.MaterialExpressionPixelNormalWS,-1250,-1040)
+                view=node(ue.MaterialExpressionCameraVectorWS,-1250,-850)
+                light=expression("Leaf transmission",3,-450,-950,"""
+                    float3 sunDir = float3(0.899666,0.400558,0.173648);
+                    float through = saturate(-dot(LeafNormal,sunDir));
+                    float alignment = saturate(-dot(ToEye,sunDir));
+                    float tissue = saturate(Compliance * 9.0);
+                    float scatter = tissue * through * (0.26 + 0.72*alignment*alignment);
+                    return Albedo * (0.05 + float3(1.17,0.92,0.42)*scatter);
+                """,LeafNormal=normal,ToEye=view,Compliance=flex,Albedo=tint)
+                emit(light,mp.MP_EMISSIVE_COLOR)
+                emit(add_v(constant(.65),scale_v(flex,constant(-.21))),mp.MP_ROUGHNESS)
+                emit(constant(.31),mp.MP_SPECULAR)
+            else:
+                emit(constant(.54),mp.MP_ROUGHNESS)
+                emit(scale_v(tint,constant(.115)),mp.MP_EMISSIVE_COLOR)
+                height=node(ue.MaterialExpressionSaturate,-1000,420)
+                link(add_v(dot(vector(0,0,.00285)),constant(-1.27)),height,"")
+                a=scale_v(gust(vector(.00042,.00024,.00043),.18),vector(3.2,1.62,.76))
+                b=scale_v(gust(vector(.0007,-.00085,.0012),.38),vector(1.1,-.93,.74))
+                emit(scale_v(height,add_v(a,b)),mp.MP_WORLD_POSITION_OFFSET)
         elif label=="ApartmentGlass":
             # A thin clear pane, distinct from opaque windows and tinted
             # vehicle glass. Use one panorama fetch, no screen refraction.
@@ -152,16 +192,21 @@ def build(label,scan,scale,bias):
             if glass:
                 rim=node(ue.MaterialExpressionFresnel,-930,110)
                 emit(scale_v(reflection(),add_v(constant(.092),scale_v(rim,constant(.24)))),mp.MP_EMISSIVE_COLOR)
-    elif label in ("Inlet","Swell","Breakers"):
+    elif label in ("Inlet","Swell","Breakers","Seas"):
         # Two crossing wind directions perturb the reflection vector. The
         # low sun and blue sky remain visible without screen-space reflections.
-        bay=label=="Breakers"
+        bay=label in ("Breakers","Seas")
         def color(x,y,r,g,b):
             return node(ue.MaterialExpressionConstant3Vector,x,y,constant=ue.LinearColor(r,g,b,1.0))
-        emit(color(-260,-620,*( (.007,.036,.045) if bay else (.014,.073,.085) )),mp.MP_BASE_COLOR)
-        emit(node(ue.MaterialExpressionConstant,-260,-480,r=.18 if bay else .24),mp.MP_ROUGHNESS)
+        if label!="Seas":
+            emit(color(-260,-620,*( (.007,.036,.045) if bay else (.014,.073,.085) )),mp.MP_BASE_COLOR)
+            emit(node(ue.MaterialExpressionConstant,-260,-480,r=.18 if bay else .24),mp.MP_ROUGHNESS)
         waves=[]
         bands=((1.63,.66,.024,.006),(5.1,2.12,-.036,.012)) if bay else ((2.15,.79,.017,.008),(4.32,1.85,-.027,.015))
+        if label=="Seas":
+            # Longer crests outrun the short wind chop. Use one normal map
+            # with independent periods to avoid a repeating interference grid.
+            bands=((1.21,.62,-.030,.004),(4.87,1.94,-.047,-.018),(10.11,3.69,.033,-.027))
         for i,(u,v,sx,sy) in enumerate(bands):
             y=100+i*350
             uv=node(ue.MaterialExpressionTextureCoordinate,-1680,y,u_tiling=u,v_tiling=v)
@@ -171,6 +216,64 @@ def build(label,scan,scale,bias):
             link(uv,move,"Coordinate")
             link(move,ripple,"UVs")
             waves.append(ripple)
+        if label=="Seas":
+            uv=node(ue.MaterialExpressionTextureCoordinate,-1650,-790)
+            # UV0 encodes world metres / (48,14). Shade the water under
+            # the island and gravel apron separately from the exposed bay.
+            shelter=expression("Distance from the quay",1,-1070,-720,"""
+                float2 p = SurfaceUV * float2(48.0,14.0) - float2(60.0,-50.0);
+                float2 quay = abs(p) - float2(112.0,60.0);
+                float2 yard = abs(p + float2(0.0,69.5)) - float2(35.0,10.5);
+                float dist = min(max(quay.x,quay.y),max(yard.x,yard.y));
+                return 1.0 - smoothstep(0.0,7.5,dist);
+            """,SurfaceUV=uv)
+            slope=expression("Crossing wave slopes",3,-670,460,"""
+                float2 n = Swell.xy * float2(0.198,0.31);
+                n += float2(Chop.x-Chop.y*0.35,Chop.y+Chop.x*0.35)*0.137;
+                n += Ripple.xy * 0.077;
+                return normalize(float3(n * (1.0 - 0.31*Shelter),1.0));
+            """,Swell=waves[0],Chop=waves[1],Ripple=waves[2],Shelter=shelter)
+            emit(slope,mp.MP_NORMAL)
+            water=expression("Suspended sediment",3,-400,-640,"""
+                float3 deep = float3(0.006,0.032,0.047);
+                float3 shallows = float3(0.014,0.071,0.074);
+                float3 body = lerp(deep,shallows,Shelter) * (1.0 + 0.36*Swell.y);
+                return body * (1.0 - 0.77*Shelter*Shelter*Shelter);
+            """,Shelter=shelter,Swell=waves[0])
+            emit(water,mp.MP_BASE_COLOR)
+            emit(node(ue.MaterialExpressionConstant,-410,-400,r=.255),mp.MP_SPECULAR)
+            finish=expression("Wind roughness",1,-400,-200,"""
+                return 0.144 + 0.077*saturate(abs(Chop.x)+abs(Chop.y)) + 0.03*Shelter;
+            """,Shelter=shelter,Chop=waves[1])
+            emit(finish,mp.MP_ROUGHNESS)
+            reflected=node(ue.MaterialExpressionReflectionVectorWS,-1100,-1300)
+            fresnel=node(ue.MaterialExpressionFresnel,-1100,-1510,base_reflect_fraction=.0204)
+            atlas=node(ue.MaterialExpressionTextureObject,-1100,-1790,texture=get("T_Bay"))
+            shine=expression("Port skyline and solar glitter",3,-440,-1280,"""
+                // Intersect the real four coast planes in Coast.h, then
+                // project the hit from BakePort's central probe. Normalise
+                // distances before doing the dot products on mobile GPUs.
+                float2 p = (SurfaceUV * float2(48.0,14.0)-float2(60.0,-50.0))/340.0;
+                float2 wall = lerp(float2(-305.0,-276.0),float2(290.0,373.0),
+                                   step(0.0,Reflected.xy))/340.0;
+                float2 travel = abs(wall-p)/max(abs(Reflected.xy),0.001);
+                float d = min(min(travel.x,travel.y),4.0);
+                float3 ray = normalize(float3(p,0.0) + Reflected*d);
+                float2 lookup = 0.5 + ray.xy*(0.47/(1.0+abs(ray.z)));
+                float blur = saturate(16.0*fwidth(lookup.y) + 16.0*fwidth(lookup.x));
+                float3 sky = Texture2DSampleLevel(BayMap,BayMapSampler,lookup,0.75+2.5*blur).rgb;
+                // Hide the reflected sky on wave faces that see the water.
+                float visibility = smoothstep(-0.14,0.035,Reflected.z);
+                float3 delta = Reflected - float3(0.899666,0.400558,0.173648);
+                float r2 = dot(delta,delta);
+                float core = 1.0/(1.0+740.0*r2);
+                float halo = 1.0/(1.0+59.0*r2);
+                float glint = (4.1*core*core + 0.36*halo*halo)*saturate(4.5*sky.r);
+                float3 reflectedLight = sky*(0.77*Rim) + float3(1.0,0.67,0.38)*glint;
+                return reflectedLight * (0.22+0.78*visibility) * (1.0-0.55*Shelter);
+            """,SurfaceUV=uv,Reflected=reflected,Rim=fresnel,BayMap=atlas,Shelter=shelter)
+            emit(shine,mp.MP_EMISSIVE_COLOR)
+            return save_material()
         mix=node(ue.MaterialExpressionAdd,-870,210)
         link(waves[0],mix,"A")
         link(waves[1],mix,"B")
@@ -375,7 +478,7 @@ def build(label,scan,scale,bias):
         if label=="Runoff":
             import runpy
             shader=runpy.run_path(str(Path(__file__).with_name("runoff.py")))
-            shader["street_material"](ue,node,link,emit,get,paint,uncoated,rough,combined)
+            shader["street_material"](ue,node,link,emit,get,paint,uncoated,rough,combined,live=variant=="Live")
         else:
             emit(finish,mp.MP_ROUGHNESS)
         if label in ("Roadbed","Footway"):
@@ -387,10 +490,7 @@ def build(label,scan,scale,bias):
             link(damped,normal,"")
         if label!="Runoff":
             emit(normal,mp.MP_NORMAL)
-    edit.recompile_material(mat)
-    if not assets.save_loaded_asset(mat):
-        raise RuntimeError("Failed saving "+name)
-    ue.log("Breakwater saved "+name)
+    save_material()
 
 for args in (("Tar","Road015C",13.2,.25),("Stucco","Plaster001",1.26,.13),
              ("Quarry","PavingStones149",1.58,.16),("Trunk","Bark015",3.7,.18),
@@ -406,9 +506,11 @@ build("Tideway","Road015C",12.65,.265)
 # Fine exposed aggregate in the promenade panels. Use the existing scan so
 # the road and pavement share mip residency and normal convention.
 build("Footway","Road015C",7.9,.32)
-for name in ("Swell","Breakers","Shopfront","SmokeFilm","Enamel","Fan","ApartmentGlass","CoastalSky"):
+for name in ("Swell","Breakers","Seas","Shopfront","SmokeFilm","Enamel","Fan","Fronds","ApartmentGlass","CoastalSky"):
     build(name,"",0,0)
 
 build("Runoff","Road015C",12.65,.265)
+# Keep the original static material available as the runtime fallback.
+build("Runoff","Road015C",12.65,.265,variant="Live")
 
 build("Linen","",0,0)

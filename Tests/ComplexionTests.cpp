@@ -5,6 +5,17 @@
 
 using namespace bw;
 int main(){
+    for(int fps:{15,30,60,120}){
+        face::HairMotion hair;
+        for(int i=0;i<=fps;i++){
+            const double t=double(i)/fps;
+            const double offset=hair.update(t,std::remainder(3.+3.*t,2.*pi),0.);
+            assert(offset<=0. && offset>-.010);
+        }
+        assert(std::abs(hair.offset+.0099)<.00001);
+        assert(hair.update(3.,0.,.002)==.002);
+        assert(hair.update(.1,2.,0.)==0.);
+    }
     for(int id=0;id<6;id++){
         const auto& f=face::cast[id];
         const double eye=.0005*(f.zLeft+f.zRight);

@@ -29,8 +29,8 @@ struct Eyes {
             s.y=(side<0?f.left:f.right)+s.dx;
             s.z=(side<0?f.zLeft:f.zRight)+s.dx*side*tilt[id];
             const double arch=std::pow(1.-t*t,.83);
-            s.upper=f.opening*arch*(.753-.136*t*side)+.06;
-            s.lower=-f.opening*arch*(.649+.12*t*side)-.06;
+            s.upper=f.opening*arch*(.816-.136*t*side)+.06;
+            s.lower=-f.opening*arch*(.687+.12*t*side)-.06;
         }
         for(size_t i=0;i<tris.size();i+=3){
             const V a=points[tris[i]]*1000.,b=points[tris[i+1]]*1000.,c=points[tris[i+2]]*1000.;
@@ -84,8 +84,13 @@ struct Eyes {
             const double t=2.*(col%columns)/(columns-1)-1.;
             const double width=1.-t*t;
             const double meet=.55*s.lower;
-            const double bottom=s.lower+(meet-.018-s.lower)*action.blink;
-            const double top=s.upper+(meet+.018-s.upper)*action.blink;
+            // A lifted cheek pulls up the lower lash line. Follow the iris
+            // more closely at the upper lid, returning to a fixed blink seam.
+            const double free=width*(1.-action.blink);
+            const double bottom=s.lower+(meet-.018-s.lower)*action.blink
+                +free*(.15*action.elevation+.43*action.smile);
+            const double top=s.upper+(meet+.018-s.upper)*action.blink
+                +free*(.54*action.elevation-.16*action.smile);
             const double socket=.72+.28*width;
             const auto under=cheek[identity]*(1.-(identity==5?.55:.17)*std::max(0.,t*side));
             const auto above=temple[identity]*(1.-(identity==5?.43:.11)*std::max(0.,t*side));
@@ -110,12 +115,13 @@ struct Eyes {
                 const auto n=a.normal*(1.-f)+b.normal*f;
                 // The corneal normal follows gaze. Lid edges have a separate
                 // rolling normal and remain in the same place during saccades.
-                const V optic=V(1.,x*.068,(z-.6)*.079).unit();
+                const double vertical=z-action.elevation;
+                const V optic=V(1.,x*.068,(vertical-.6)*.079).unit();
                 const V fold=V(1.,t*.19,r<5?-.26:.34);
                 const double roll=(r<=1 || r>=17)?.14:.74;
                 const V normal=(n*.60+optic*(.88*wet)+fold*(roll*(1.-wet))).unit();
                 emit(col*rows+r,Sample{{(base+raised)*.001,s.y*.001,(s.z+z)*.001},
-                    normal,color,limit(.5+x/40.,.02,.98),limit(.5-z/20.,.02,.98),wet});
+                    normal,color,limit(.5+x/40.,.02,.98),limit(.5-vertical/20.,.02,.98),wet});
             };
             const double d=.61+.39*width;
             point(0,bottom-4.3*d,0.,under,0);
@@ -125,7 +131,7 @@ struct Eyes {
             point(4,bottom-.19*d,.31,lid*.84+V(.043,.019,.012),0);
             for(int r=5;r<=13;r++){
                 const double h=(r-5)*.125,z=bottom+(top-bottom)*h;
-                const double shade=(.82-.63*life::smooth((h-.38)/.62))*
+                const double shade=(1.04-.76*life::smooth((h-.47)/.53))*
                     (.36+.64*life::smooth(width*1.72))*(1.-.7*action.blink);
                 auto color=tint[identity]*shade;
                 if(side*t<-.74)color=color+V(.08,.013,.008)*life::smooth((-side*t-.74)/.26);

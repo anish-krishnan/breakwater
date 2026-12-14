@@ -6,7 +6,7 @@
 namespace bw::encounterRun {
 constexpr int frames=396;
 struct Controls {
-    bool vehicle=false,talk=false,punch=false;
+    bool vehicle=false,talk=false;
     Input drive{};
     FootInput foot{};
 };
@@ -25,7 +25,6 @@ inline Controls controls(int frame){
     Controls c;
     c.vehicle=frame==14 || frame==141 || frame==239 || frame==300 || frame==339;
     c.talk=frame==44;
-    c.punch=frame==96;
     auto pan=[frame](int first,int count){
         const double u=double(frame-first)/count;
         return walkthrough::curve(u)-walkthrough::curve(u-1./count);

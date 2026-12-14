@@ -2,6 +2,8 @@
 #include "WaterfrontLandmarks.h"
 #include <cassert>
 #include <cstdio>
+#include <map>
+#include <tuple>
 
 namespace {
 using namespace bw;
@@ -26,11 +28,28 @@ void palms(){
         double x=8.+index*21;
         coconut(trunk,leaves,x,8.17,index);
         total+=validate(trunk)+validate(leaves);
-        int bed=0;
+        int bed=0,movingBed=0,anchored=0,tips=0,blooms=0;
+        std::map<std::tuple<float,float,float>,RGB> weights;
         for(const auto& v:leaves.data){
             V p=v.pos;
+            // Duplicated vertices across a crease must move together.
+            // Otherwise a gap appears in the frond when the wind picks up.
+            const RGB flex=v.rgb>>24;
+            auto [found,added]=weights.emplace(std::make_tuple(p.x,p.y,p.z),flex);
+            assert(added || found->second==flex);
+            if(p.z<=.17)assert(flex==0);
+            if(p.z>=2.){
+                if(!flex)++anchored;
+                if(flex>190)++tips;
+            }
             if(p.z<=.17 || p.z>=2.)continue;
             ++bed;
+            if(flex>5)++movingBed;
+            if((v.rgb&0xffffff)==0xad3e27){
+                assert(flex>15 && p.z>.70);
+                ++blooms;
+            }
+            assert(flex<52);
             assert(std::hypot(p.x-x,p.y-8.17)<1.13);
             assert(p.z<1.45 && p.y>7.1 && p.y<9.3);
             // Keep the foliage clear of the bench backs and seat slats.
@@ -39,11 +58,40 @@ void palms(){
                 assert(std::abs(p.x-(12.+seat*22))>1.12 || p.y<8.29 || p.y>8.89);
             }
         }
-        if(index==5)assert(bed==0);
-        else assert(bed>600);
+        assert(anchored>100 && tips>150);
+        if(index==5)assert(bed==0 && blooms==0);
+        // Three canes per opening, four dark lower bracts per cane.
+        else assert(bed>600 && movingBed>100 && blooms==3*4*6);
     }
     assert(total<43000);
     std::printf("8 avenue palms and 7 low plantings, %zu triangles\n",total);
+}
+void promenadeClearance(){
+    Mesh fittings,benches;
+    promenade::fittings(fittings);
+    int crosses=0,bags=0,papers=0;
+    for(const auto& vertex:fittings.data){
+        const V p=vertex.pos;
+        assert(p.x<54. || p.x>70.); // pier approach
+        if(p.y>8.9){
+            // A station may extend across the cap rail only on the
+            // seaward side of the pedestrian capsule.
+            assert(p.y>9.18 && p.z<1.86);
+            if(vertex.rgb==0x4cab3926)++crosses;
+        }else{
+            bool supported=false;
+            for(double x:{12.,34.,78.,122.})
+                if(std::abs(x-p.x)<.8) supported=true;
+            assert(supported && p.z>=.701 && p.z<1.15 && p.y>8.29 && p.y<8.79);
+            if(vertex.rgb==0x57b59358)++bags;
+            if(vertex.rgb==0x29475b)++papers;
+        }
+    }
+    assert(crosses==4*36 && bags>140 && papers==2*6);
+    for(int j=0;j<6;j++)if(j!=2)promenade::bench(benches,12.+22*j,j);
+    size_t total=validate(fittings)+validate(benches);
+    assert(total<7600);
+    std::printf("Fitted promenade, %zu triangles and clear pier approach\n",total);
 }
 void shorelineLandmarks(){
     Mesh walls,lights,panes;
@@ -93,6 +141,7 @@ void entrances(){
 
 int main(){
     palms();
+    promenadeClearance();
     shorelineLandmarks();
     entrances();
 }

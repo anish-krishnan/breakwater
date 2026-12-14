@@ -12,17 +12,21 @@ void cycles(){
         const auto seam=capture::sample(take,0.);
         const auto right=capture::sample(take,h);
         const auto end=capture::sample(take,2.*pi);
-        for(int j=0;j<7;++j){
-            assert(std::abs(end.angle[j]-seam.angle[j])<1.e-9);
-            assert(std::abs((left.angle[j]+right.angle[j]-2.*seam.angle[j])/h)<.01);
+        for(int j=0;j<capture::ChannelCount;++j){
+            assert(std::abs(end.value[j]-seam.value[j])<1.e-9);
+            assert(std::abs((left.value[j]+right.value[j]-2.*seam.value[j])/h)<.01);
         }
-        double excursion=0.;
+        double excursion[capture::ChannelCount]{};
         for(int k=0;k<240;++k){
             const auto frame=capture::sample(take,2.*pi*k/240.);
-            for(double v:frame.angle)assert(std::isfinite(v) && std::abs(v)<45.);
-            excursion=std::max(excursion,std::abs(frame.angle[2]));
+            for(double v:frame.value)assert(std::isfinite(v) && std::abs(v)<45.);
+            for(int j=0;j<capture::ChannelCount;++j)
+                excursion[j]=std::max(excursion[j],std::abs(frame.value[j]));
         }
-        assert(excursion>9.);
+        assert(excursion[capture::LeftArm]>9.);
+        assert(excursion[capture::LeftLiftCm]>8. && excursion[capture::RightLiftCm]>8.);
+        assert(excursion[capture::HipYaw]>4. && excursion[capture::HipRoll]>1.);
+        for(double value:excursion)assert(value>.45);
     }
 }
 void companions(){

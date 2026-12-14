@@ -28,14 +28,14 @@ int main(){
                 input={2.*random()-1.,random()<.25?-1.:1.,random()<.16?1.:0.};
             else if(std::abs(d.speed)<.02 && tick%45==0)input.pedal=input.pedal<0.?1.:-1.;
             auto old=d.car;
-            Pose walkers[16];
-            for(int i=0;i<16;i++)walkers[i]=d.personPose(i);
+            Pose walkers[Drive::maxPeople];
+            for(int i=0;i<d.peopleCount();i++)walkers[i]=d.personPose(i);
             d.update(input);
             assert(std::isfinite(d.car.x+d.car.y+d.car.yaw+d.speed+d.sideways+d.yawRate+d.elevation));
             maxMove=std::max(maxMove,(physics::at(d.car)-physics::at(old)).magnitude());
             maxSpeed=std::max(maxSpeed,std::abs(d.speed));
             if(std::abs(lateral(d.car.x,d.car.y))>6)++offroad;
-            for(int i=0;i<16;i++){
+            for(int i=0;i<d.peopleCount();i++){
                 const auto& p=d.people[i];
                 assert(std::isfinite(p.pose.x+p.pose.y+p.pose.yaw+p.velocity.x+p.velocity.y));
                 assert(p.fall>=0. && p.fall<=1.);

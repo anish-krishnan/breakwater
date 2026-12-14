@@ -69,7 +69,9 @@ if args.staged:
     paths = {line.split("\t", 1)[0].lower() for line in manifest.read_text().splitlines()}
     if "breakwater/config/defaultdeviceprofiles.ini" not in paths or manifest.stat().st_mtime < profile.stat().st_mtime:
         raise SystemExit("The iOS stage lacks the current profiles. Re-stage and package the game.")
-    print("The iOS stage manifest includes the project device profiles.")
+    if "engine/content/slate/fonts/roboto-bold.ttf" not in paths:
+        raise SystemExit("The iOS stage lacks the bold runtime HUD font.")
+    print("The iOS stage manifest includes the device profiles and runtime HUD font.")
     for asset in ("M_Breakers", "T_Bay", "M_Roadbed", "M_Tideway"):
         if f"breakwater/content/materials/surfaces/{asset.lower()}.uasset" not in paths:
             raise SystemExit(f"Missing surface asset in iOS stage: {asset}")

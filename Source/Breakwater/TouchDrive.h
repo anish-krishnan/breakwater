@@ -21,12 +21,12 @@ struct TouchInput {
     double steer=0, pedal=0;
     double forward=0, strafe=0, panYaw=0, panPitch=0;
     bool panning=false, reset=false, option=false, portrait=false, vehicle=false, run=false;
-    bool talk=false, punch=false, quality=false;
+    bool talk=false, quality=false, benchmark=false;
 };
 
 // Both render paths and the input sampler share the same thumb arc. Convert
 // offsets from screen heights just once, leaving room for a swipe above it.
-enum class WalkKey : unsigned { Punch=1, Talk=2, Vehicle=4 };
+enum class WalkKey : unsigned { Talk=1, Vehicle=2 };
 struct WalkButton {
     WalkKey key;
     double x,y,radius;
@@ -54,25 +54,31 @@ struct WalkButton {
                 line({{s*9,6},{s*9,9}});
             }
             break;
-        case WalkKey::Punch:
-            line({{-8,9},{-8,5},{-11,0},{-11,-4},{-8,-4},{-8,-9},{5,-9},
-                  {9,-7},{9,2},{6,6},{6,9},{-8,9}});
-            line({{-8,-4},{0,-4},{0,0},{-5,1}});
-            line({{-3.5,-9},{-3.5,-5}});
-            line({{1,-9},{1,-4}});
-            line({{5,-9},{5,-4}});
-            line({{-8,5},{6,5}});
-            break;
         }
     }
 };
 struct WalkLayout {
-    WalkButton buttons[3];
+    WalkButton buttons[2];
     explicit WalkLayout(double aspect){
         const double scale=std::min(1.,aspect/1.42),dx=scale/aspect;
-        buttons[0]={WalkKey::Punch,  .93-.143*dx,.751,.096*scale};
-        buttons[1]={WalkKey::Talk,   .93-.353*dx,.795,.080*scale};
-        buttons[2]={WalkKey::Vehicle,.93-.114*dx,.536,.080*scale};
+        buttons[0]={WalkKey::Talk,   .93-.298*dx,.780,.086*scale};
+        buttons[1]={WalkKey::Vehicle,.93-.116*dx,.635,.092*scale};
+    }
+};
+
+// Fractions of the landscape viewport. Keep an invisible touch margin
+// above and below the controls, without swallowing drags in the sky.
+struct MenuLayout {
+    static constexpr double y=.099, reset=.133, street=.38, exit=.62, replay=.867, test=.435;
+    double width,height,hitHeight;
+    explicit MenuLayout(double aspect){
+        const double scale=std::min(1.,aspect/1.78);
+        width=.237*scale/aspect;
+        height=.087*scale;
+        hitHeight=std::max(height,.14);
+    }
+    bool contains(double center,double px,double py)const{
+        return std::abs(px-center)<=width*.5 && std::abs(py-y)<=hitHeight*.5;
     }
 };
 
@@ -109,7 +115,8 @@ public:
         heldActions=0;
         left=Stick(.17,.72); right=Stick(.83,.72);
     }
-    TouchInput update(const Finger (&f)[5],double aspect,bool walking=false,bool replay=false){
+    TouchInput update(const Finger (&f)[5],double aspect,bool walking=false,bool replay=false,
+                      bool showStreet=true,bool showExit=true,bool phoneReplay=true){
         TouchInput out;
         if(!std::isfinite(aspect) || aspect<=0){
             *this=TouchDrive{};
@@ -119,6 +126,7 @@ public:
         const double rx=radius/aspect;
         tapped=false;
         const WalkLayout layout(aspect);
+        const MenuLayout menu(aspect);
         // Release all owners before accepting a new touch, independent of slot order.
         for(Grip* g:{&steering,&power,&view})
             if(g->owner>=0 && !pressed(f[g->owner])) *g={};
@@ -135,13 +143,13 @@ public:
             // Only a new contact may press a menu button or claim a stick.
             // Fingers crossing the centerline stay with their original control.
             const double x=f[i].x,y=f[i].y;
-            if(y<.19){
-                if(replay && std::abs(x-.62)<.085){out.quality=true;continue;}
-                if(std::abs(x-.867)<.105){out.option=true;continue;}
-                if(!replay && std::abs(x-.133)<.105){out.reset=true;continue;}
-                if(!replay && !walking && std::abs(x-.38)<.105){out.portrait=true;continue;}
-                if(!replay && !walking && std::abs(x-.62)<.105){out.vehicle=tapped=true;continue;}
-            }
+            auto hit=[&](double center){return menu.contains(center,x,y);};
+            if(hit(menu.replay)){out.option=tapped=true;continue;}
+            if(replay && phoneReplay && aspect>=1.7 && hit(menu.test)){out.benchmark=tapped=true;continue;}
+            if(replay && phoneReplay && hit(menu.exit)){out.quality=tapped=true;continue;}
+            if(!replay && hit(menu.reset)){out.reset=tapped=true;continue;}
+            if(!replay && !walking && showStreet && hit(menu.street)){out.portrait=tapped=true;continue;}
+            if(!replay && !walking && showExit && hit(menu.exit)){out.vehicle=tapped=true;continue;}
             if(walking && !replay){
                 for(const auto& button:layout.buttons){
                     if(!button.contains(x,y,aspect))continue;
@@ -149,7 +157,6 @@ public:
                     action[i]=bit;
                     if(!(heldActions&bit)){
                         tapped=true;
-                        if(button.key==WalkKey::Punch)out.punch=true;
                         if(button.key==WalkKey::Talk)out.talk=true;
                         if(button.key==WalkKey::Vehicle)out.vehicle=true;
                     }
@@ -158,8 +165,7 @@ public:
                 }
                 if(action[i])continue;
             }
-            // A camera finger crossing a button never triggers it. Contacts
-            // that started on an action can't become a look or movement drag.
+            // A camera finger crossing a button never triggers it.
             Grip& g=(!replay && y>=.43 && x<.35)?steering:
                     (!replay && y>=.43 && x>.65 && !walking)?power:view;
             if(g.owner<0)g={i,x,y};

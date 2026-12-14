@@ -4,6 +4,31 @@
 // Bind-space masks stay on the skin through changes of gaze and head rotation.
 // All coordinates below are in metres, referenced to each scan's own features.
 namespace bw::face {
+// Critically damped response of loose hair to turning and crosswind.
+// Integrate the spring analytically to keep the same time constants when
+// distant pedestrians are updated less frequently than the player.
+struct HairMotion {
+    double stamp=-1.,heading=0.,offset=0.,velocity=0.;
+    double update(double clock,double facing,double wind){
+        const double dt=clock-stamp;
+        if(stamp<0. || dt<0. || dt>.25){
+            velocity=0.;
+            offset=wind;
+        }else if(dt>0.){
+            constexpr double omega=16.;
+            const double turn=std::remainder(facing-heading,2.*pi)/dt;
+            const double target=wind-limit(.0033*turn,-.016,.016);
+            const double distance=offset-target;
+            const double impulse=velocity+omega*distance;
+            const double decay=std::exp(-omega*dt);
+            offset=target+(distance+impulse*dt)*decay;
+            velocity=(velocity-omega*impulse*dt)*decay;
+        }
+        heading=facing;
+        stamp=clock;
+        return offset;
+    }
+};
 struct Finish {
     double oil, hair, u, v;
     V across;

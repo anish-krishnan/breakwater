@@ -369,6 +369,116 @@ struct Coach {
             shell.pole(wind(1,k*.41-.4,.137,.015),wind(1,k*.41+.197,.173,.013),.012,trim,5);
         }
     }
+    // Longboard carried fin up and tail forward on the crossover rails.
+    // Keep hardware in the metal batch and all resin and webbing in trim.
+    void surfRack(){
+        constexpr RGB linen=0xeee2c1,stringer=0x9f6636,strap=0x222632;
+        const RGB resin=(paint&255)>0x40?0x107f83:0xe29132;
+        constexpr double center=-.54,half=1.34;
+        auto breadth=[](double t){return .285*std::sqrt(1.-(t<0?.988:.84)*t*t);};
+        auto rocker=[](double t){return 1.744+(t<0?.097:.062)*sq(sq(t));};
+        auto point=[&](double t,double s,bool top){
+            return V(center+half*t,breadth(t)*s,rocker(t)+(top?.068-.021*s*s:0.));
+        };
+        constexpr double cuts[]={-1.,-.966,-.86,-.68,-.43,0.,.43,.73,.915,1.};
+        constexpr double lines[]={-1.,-.037,.037,1.};
+        for(int j=0;j<9;j++){
+            const double a=cuts[j],b=cuts[j+1];
+            for(int side:{-1,1}){
+                const double t=side<0?a:b,u=side<0?b:a;
+                shell.quad(point(t,side,false),point(u,side,false),point(u,side,true),point(t,side,true),resin);
+            }
+            shell.quad(point(a,1,false),point(b,1,false),point(b,-1,false),point(a,-1,false),linen);
+            for(int k=0;k<3;k++){
+                const double y=lines[k],z=lines[k+1];
+                const RGB tint=k==1?stringer:(j==1 || j>=7?resin:linen);
+                shell.quad(point(a,y,true),point(b,y,true),point(b,z,true),point(a,z,true),tint);
+            }
+        }
+        for(int side:{-1,1}){
+            for(int j=0;j<3;j++){
+                const double a=side*lines[j],b=side*lines[j+1];
+                shell.quad(point(side,a,false),point(side,b,false),point(side,b,true),point(side,a,true),resin);
+            }
+            const double t=.43*side,x=center+half*t;
+            shell.box({x,0,rocker(t)-.032},.105,1.488,.066,alloy);
+            for(int k:{-1,1}){
+                const auto anchor=roof(side<0?.274:.835,.873*k,.04);
+                // The bar and roof rail close the two ends of the mount.
+                for(int n=0;n<4;n++){
+                    auto corner=[&](int j,double z){return V(x+(j%4==0 || j%4==3?-.051:.051),
+                        anchor.y+(j%4<2?-.045:.045),z);};
+                    shell.quad(corner(n,anchor.z),corner(n+1,anchor.z),corner(n+1,1.704),corner(n,1.704),trim);
+                }
+                // Wrap a narrow tie-down around both rails of the board.
+                const V crest(x,0,rocker(t)+.071);
+                const V edge(x,k*breadth(t),rocker(t)+.052);
+                const V buckle(x,k*.326,1.735),dx(.019*k,0,0);
+                shell.quad(crest-dx,crest+dx,edge+dx,edge-dx,strap);
+                shell.quad(edge-dx,edge+dx,buckle+dx,buckle-dx,strap);
+                const V catchEdge(x,k*.315,1.768);
+                shell.quad(catchEdge-dx,catchEdge+dx,buckle+dx,buckle-dx,satin);
+            }
+        }
+        // Swept central fin with a sealed leading edge.
+        const V fin[]={{.311,0,1.81},{.595,0,1.83},{.646,0,1.948},{.771,0,2.044},{.638,0,2.013}};
+        const V dy(0,.009,0);
+        for(int i=0;i<5;i++){
+            const auto a=fin[i],b=fin[(i+1)%5];
+            shell.quad(a+dy,b+dy,b-dy,a-dy,resin);
+            if(i>0 && i<4){
+                shell.tri(fin[0]-dy,a-dy,b-dy,trim);
+                shell.tri(fin[0]+dy,b+dy,a+dy,trim);
+            }
+        }
+    }
+
+    // Two harbour cabs share the ordinary sedan. Seat, lamps, trim and
+    // paint stay in their original batches, including after a car swap.
+    void cabSign(){
+        constexpr RGB ink=0x0d2637,sunflower=0xf6b335;
+        const double x=-.39,z=peak()+.012;
+        shell.box({x,0,z-.003},.294,.744,.078,ink);
+        shell.box({x,0,z+.208},.151,.613,.016,ink);
+        // The illuminated lens narrows towards a short top cap. Inset
+        // lettering reads correctly to both oncoming and following cars.
+        constexpr int glyphs[4][5]={{7,2,2,2,2},{2,5,7,5,5},{5,5,2,5,5},{7,2,2,2,7}};
+        for(int k:{-1,1}){
+            auto face=[&](double y,double h,double bias=0.){
+                return V(x+k*(.134-.060*h+bias),y,z+.035+.166*h);
+            };
+            auto rectangle=[&](Mesh& m,double a,double b,double low,double high,double bias,RGB tint){
+                m.quad(face(k*a,low,bias),face(k*b,low,bias),face(k*b,high,bias),face(k*a,high,bias),tint);
+            };
+            running.quad(face(-k*.355,0),face(k*.355,0),face(k*.306,1),face(-k*.306,1),amber);
+            for(int letter=0;letter<4;++letter)for(int row=0;row<5;++row)for(int col=0;col<3;++col){
+                const int bits=glyphs[letter][row];
+                if(!(bits&(4>>col)))continue;
+                const double y=(7.5-4.*letter-col)*.030;
+                const int begin=col;
+                while(col<2 && (bits&(2>>col)))++col;
+                rectangle(shell,y-.030*(col-begin+1),y,.14+(4-row)*.144,.14+(5-row)*.144,.002,ink);
+            }
+            auto side=[&](int dir,double h){
+                return V(x+dir*(.134-.060*h),k*(.355-.049*h),z+.035+.166*h);
+            };
+            shell.quad(side(k,0),side(-k,0),side(-k,1),side(k,1),ink);
+            // Keep the centre shut line clear and stop at both arch lips.
+            for(int panel=0;panel<2;++panel){
+                const int tiles=panel?10:6;
+                const double left=panel?-.156:-.846,right=panel?.783:-.206;
+                for(int j=0;j<tiles;++j)for(int row=0;row<2;++row){
+                    auto patch=[&](int u,int v){
+                        const double station=blend(left,right,double(j+u)/tiles);
+                        return sidePoint(station,belt(station)-.473+.078*(row+v),k,.009);
+                    };
+                    const int first=k>0?1:0;
+                    shell.quad(patch(first,0),patch(1-first,0),patch(1-first,1),patch(first,1),
+                               (row+j)%2?sunflower:ink);
+                }
+            }
+        }
+    }
     void cabin(){
         const double h=tall?.155:0.;
         // Cap the painted sill under the transparent canopy with a dark
@@ -574,10 +684,12 @@ struct Coach {
 
 // Body coordinates use metres, X forward, Z up. The existing wheel components
 // share the 2.642 m axle spacing and a 353 mm rolling radius with both shells.
-inline void commuter(int style,RGB paint,Mesh& solid,Mesh& panes,Mesh& lamps,Mesh* seat=nullptr){
+inline void commuter(int style,RGB paint,Mesh& solid,Mesh& panes,Mesh& lamps,Mesh* seat=nullptr,bool taxi=false,bool surf=false){
     motorcoach::Coach c{style==1,paint,solid,panes,lamps};
     c.body();
     c.greenhouse();
+    if(taxi)c.cabSign();
+    if(surf && c.tall)c.surfRack();
     c.cabin();
     c.frontAndBack();
     c.shade();

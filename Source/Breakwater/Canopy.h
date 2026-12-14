@@ -16,6 +16,12 @@ inline RGB tint(RGB color,double k){
     auto channel=[&](int shift){return RGB(limit(((color>>shift)&255)*k,0.,255.))<<shift;};
     return channel(16)|channel(8)|channel(0);
 }
+// M_Fronds reads compliance from vertex alpha. Zero anchors the grates,
+// fruit and petiole sockets. Quantise from sample indices, independent of
+// world-space rounding, since this byte participates in the lighting hash.
+inline RGB flex(RGB color,int weight){
+    return color | (RGB(std::min(weight,255))<<24);
+}
 // The two sides shade independently across the central vein. Across each
 // half the normals are continuous, even at the silhouette of a curved blade.
 inline void blade(Mesh& m,V root,V span,V rise,V axis,double width,RGB hue,double arch,
@@ -55,6 +61,45 @@ inline void blade(Mesh& m,V root,V span,V rise,V axis,double width,RGB hue,doubl
         }
     }
 }
+
+// Shell ginger planted behind the low ground cover. Stagger the sheaths
+// up the cane and wrap three ranks of overlapping bracts around the tip.
+// The entire clump inherits the same wind profile as the palmettos.
+inline void ginger(Mesh& foliage,V root,V out,double height,int seed){
+    const V up(0,0,1),side(-out.y,out.x);
+    const V cane=(up+out*.124+side*(.092*std::sin(seed)))*height;
+    const V head=root+cane;
+    foliage.pole(root,head,.014,0x737438,4);
+    for(int k=0;k<6;k++){
+        double angle=seed*.613+k*2.38;
+        V d=out*std::cos(angle)+side*std::sin(angle);
+        V along(-d.y,d.x,0);
+        const double reach=(.404-.026*k)*height;
+        V joint=root+cane*(.18+.119*k);
+        blade(foliage,joint,d*reach,up*(.04+.029*k),along,.086-.004*k,
+              k%2?0x527539:0x365e35,.46,.37*std::sin(k+seed),k%2?-3:4);
+    }
+    for(int k=0;k<13;k++){
+        const double az=k*2.4+seed,t=k/13.;
+        V d=out*std::cos(az)+side*std::sin(az);
+        V w=V(-d.y,d.x,0)*(.036-.023*t);
+        V base=head+cane*(.178*t),rim=base+d*(.058-.032*t)+up*.043;
+        V tip=rim+up*.061-d*.012;
+        V fold=rim+d*.015-up*.011;
+        RGB hue=k<4?0xad3e27:seed%3?0xdf532f:0xf59a28;
+        for(int sign:{-1,1}){
+            V edge=rim+w*sign;
+            if(sign>0){
+                foliage.tri(base,edge,fold,hue);
+                foliage.tri(fold,edge,tip,tint(hue,1.18));
+            }else{
+                foliage.tri(base,fold,edge,tint(hue,.76));
+                foliage.tri(fold,tip,edge,hue);
+            }
+        }
+    }
+}
+
 // Open some sectors of the cast grating for underplanting. The walking
 // surface outside the ring stays clear, with only leaf tips over the curb.
 inline void palmBed(Mesh& leaves,V center,int index,double phase){
@@ -67,6 +112,10 @@ inline void palmBed(Mesh& leaves,V center,int index,double phase){
         V out(std::cos(az),std::sin(az),0),across(-out.y,out.x,0);
         V root=center+out*(.394+.033*rng.signedUnit());
         double size=(clump==1?1.11:.74)+.18*rng.signedUnit();
+        if(avenue && clump!=(index+9)%4){
+            const int key=index*13+clump;
+            ginger(leaves,root+out*.067,out,.774+.165*std::sin(1.94*key),key);
+        }
         // A low rosette. Leaf bases are broad and shaded. The two folded
         // faces lighten towards the tip and separate at different angles.
         for(int k=0;k<10;k++){
@@ -204,7 +253,14 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
             leaves.quad(circle(n+t,.374,.161),circle(n+t,.492,.161),
                         circle(n+t+.24,.492,.161),circle(n+t+.24,.374,.161),0x211e19);
     }
-    if(planted)flora::palmBed(leaves,{x,y,.141},j,2*pi*(bedStart+2.5)/sides);
+    if(planted){
+        const auto start=leaves.data.size();
+        flora::palmBed(leaves,{x,y,.141},j,2*pi*(bedStart+2.5)/sides);
+        for(auto i=start;i<leaves.data.size();++i){
+            auto& v=leaves.data[i];
+            v.rgb=flora::flex(v.rgb,int(39*std::max(0.,double(v.pos.z)-.15)));
+        }
+    }
     Vertex last[sides],now[sides];
     // Each leaf scar passes through a narrow dark recess into a pale lip.
     // Vary spacing and pitch independently of the bend in the trunk.
@@ -276,6 +332,25 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
     // spear leaves are straighter and the crown has a rounder outline.
     const double exposure=.19*(breeze-.24);
     const double sag=.13*vary();
+    using flora::flex;
+    // A tightly furled spear and two opening blades fill the socket above
+    // the fruit. A second sequence leaves the older fronds independent.
+    flora::Random weather(j+3109);
+    for(int i=0;i<3;++i){
+        const double a=phase+i*2.4;
+        const V d(std::cos(a),std::sin(a),0),spearWidth(-d.y,d.x,0);
+        const V root=top+d*.043,fold=root+up*(1.28+.35*weather.next())+d*(.08+.24*i);
+        const V tip=fold+up*(1.18-.29*i)+d*(.23+.32*i)+V(.15,0,0);
+        const V rib=fold-d*.054;
+        for(int s:{-1,1}){
+            const V edge=fold+spearWidth*(s*(.05+.052*i));
+            const V normal=(edge-rib).cross(tip-root).unit()*s;
+            const Vertex base{root,normal,0x596430},point{tip,normal,flex(0xc2be6a,129)},
+                         rim{edge,normal,flex(0x98aa4f,47)},mid{rib,normal,flex(0x80973a,47)};
+            if(s>0)leaves.data.insert(leaves.data.end(),{base,rim,mid,mid,rim,point});
+            else leaves.data.insert(leaves.data.end(),{base,mid,rim,mid,point,rim});
+        }
+    }
     for(int k=0;k<frondCount;++k){
         const double age=double(k)/(frondCount-1);
         const bool dry=k>=frondCount-spent;
@@ -285,10 +360,10 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
         const double launch=1.47-1.15*age+.212*vary()-(dry?.45:0.)-exposure*forward.x;
         const double curve=.62+1.37*std::sin(1.93*age)+.19*vary()+sag-(dry?.56:0.);
         const double reach=spread*(4.21+.73*vary())*(k<3?.71+.08*k:dry?.62:1.);
-        const double twist=.87*vary(), drift=.56*vary();
+        const double twist=1.04*vary(), drift=.66*vary();
         const double width=(k<3?.39:dry?.51:.801)+.095*vary();
         const double bright=tone*(.88+.19*sample());
-        const RGB hue=dry?0x96723e:k<4?0x9ab452:k<11?0x769542:k<16?0x527c3c:0x657232;
+        const RGB hue=dry?0x997947:k<4?0x9aad59:k<11?0x718d46:k<16?0x517445:0x66743c;
         // Integrate the tangent of the drooping spine. Arc length stays
         // approximately constant even when a leaflet curls back on itself.
         auto spine=[&](double t){
@@ -297,11 +372,18 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
                          +up*(std::cos(theta)-std::cos(launch)))*(reach/curve)
                        +(crosswise*drift+V(breeze,-.08,0))*(t*t);
         };
+        auto compliance=[](double t){return int(177.*t*t);};
+        auto stemEdge=[&](double t,int s){
+            const V p=spine(t);
+            const V tangent=spine(t+.01)-spine(t-.01);
+            const V n=tangent.cross(crosswise).unit();
+            const RGB c=t<.24?0x978340:tint(hue,1.11);
+            return Vertex{p+crosswise*(s*(.06-.052*t)),n,flex(c,compliance(t))};
+        };
         for(int n=0;n<12;++n){
             const double t=n/12.,q=(n+1)/12.;
-            V p=spine(t),b=spine(q);
-            V l=crosswise*(.06-.052*t),r=crosswise*(.06-.052*q);
-            leaves.quad(p-l,b-r,b+r,p+l,n<3?0x988336:tint(hue,1.11));
+            const auto a0=stemEdge(t,-1),a1=stemEdge(q,-1),b0=stemEdge(t,1),b1=stemEdge(q,1);
+            leaves.data.insert(leaves.data.end(),{a0,a1,b1,a0,b1,b0});
         }
         // Alternate a curved cluster of pinnae with a narrow split blade.
         // Broad shoulders hold their coverage in motion while the tips droop
@@ -312,50 +394,66 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
             const double start=.132+.024*sample();
             const double shoulder=.16*sample();
             const double ripple=2.*pi*sample();
+            // Pinnae clump in uneven groups. A storm tear usually removes
+            // several adjacent tips on one side, leaving the midrib intact.
+            const int torn=weather.next()<(dry?.84:.25)?int(count*(.27+.55*weather.next())):-8;
+            const double kink=weather.signedUnit()*.117;
             for(int n=0;n<count;++n){
                 const double t=start+(n+.08*vary())*dt;
                 const double f=(n+.5)/count;
                 const double theta=launch-curve*t;
                 const V tangent=forward*std::cos(theta)+up*std::sin(theta);
                 const V face=forward*(-std::sin(theta))+up*std::cos(theta);
-                const double group=std::sin(23.*f+ripple);
-                const double roll=twist*t*t+.11*group+.035*vary();
+                const double group=std::sin(23.*f+ripple)+.39*std::sin(44.*f-ripple);
+                const double roll=twist*t*t+.14*group+.063*vary();
                 const V lateral=(crosswise*std::cos(roll)+face*std::sin(roll))*s;
                 const double envelope=.116+.884*std::sin(pi*(.103+.89*f));
-                const double w=width*envelope*(1.+.057*group+.076*vary());
+                const double w=width*envelope*(1.+.092*group+.098*vary());
                 const double curl=.21+.38*age+.074*vary()+shoulder+(dry?.38:0.);
-                const double sweep=.31+.55*f+.068*vary()+(k<3?.38:0.);
+                const double sweep=.31+.55*f+.04*vary()+kink*group+(k<3?.38:0.);
                 const bool split=(n%2 || sample()<(dry?.32:.048));
-                const V p=spine(t),q=spine(t+dt*((split?1.09:1.46)+.096*vary()));
+                const double next=t+dt*((split?1.09:1.46)+.096*vary());
+                const V p=spine(t),q=spine(next);
                 const V chord=q-p;
                 const V span=(lateral+tangent*sweep)*w;
                 const V bow=up*(curl*w);
                 const bool broken=sample()<(dry?.27:.038);
-                const double intact=broken?.38+.36*sample():1.;
+                const bool frayed=std::abs(n-torn)<2;
+                const double intact=broken?.38+.36*sample():frayed?.26+.44*weather.next():1.;
                 const V blade=(span-bow)*intact;
                 const V tip=p+chord*.5+blade;
                 const RGB green=tint(hue,bright*(.86+.22*sample()));
                 const RGB base=tint(green,.71+.22*f);
-                const RGB end=tint(green,1.+.22*sample());
+                const RGB tipColor=tint(green,1.+.22*sample());
+                const int flexWeight=compliance(t);
+                const RGB end=flex(frayed || (broken && age>.55)?0xb49256:tipColor,flexWeight+int(74*intact));
                 auto normal=[&](V v){return (chord.cross(v)*s).unit();};
                 auto triangle=[&](Vertex a0,Vertex a1,Vertex a2){
                     if(s>0)leaves.data.insert(leaves.data.end(),{a0,a1,a2});
                     else leaves.data.insert(leaves.data.end(),{a1,a0,a2});
                 };
                 const V mid=normal(blade);
+                const RGB left=flex(base,flexWeight),right=flex(base,compliance(next));
                 if(split){
-                    triangle({p,mid,base},{q,mid,base},{tip,mid,end});
+                    triangle({p,mid,left},{q,mid,right},{tip,mid,end});
                     continue;
                 }
                 // Soft bend along the leaf, with tangent continuity across
                 // the shoulder. Scale the bow on storm-shortened leaves.
                 const V knee=blade*.55+mid*(curl*w*intact*(.22+.08*group)*mid.z);
                 const V neck=normal(knee),point=normal(blade-knee);
-                const Vertex a0{p,neck,base},a1{q,neck,base};
-                const Vertex b0{p+knee+chord*.159,mid,green},b1{q+knee-chord*.159,mid,green};
+                const Vertex a0{p,neck,left},a1{q,neck,right};
+                const RGB shoulderColor=flex(green,flexWeight+int(24*intact));
+                const Vertex b0{p+knee+chord*.159,mid,shoulderColor},b1{q+knee-chord*.159,mid,shoulderColor};
                 triangle(a0,a1,b1);
                 triangle(a0,b1,b0);
-                triangle(b0,b1,{tip,point,end});
+                if(!broken && !frayed && weather.next()<.33){
+                    // A narrow V cut in the distal blade. Keep a shared
+                    // shoulder so the split does not tear open in the wind.
+                    const Vertex notch{p+knee+chord*.5,mid,shoulderColor};
+                    triangle(b0,notch,{tip-chord*.14,point,end});
+                    triangle(notch,b1,{tip+chord*.14-blade*.083,point,end});
+                }else triangle(b0,b1,{tip,point,end});
             }
         }
     }

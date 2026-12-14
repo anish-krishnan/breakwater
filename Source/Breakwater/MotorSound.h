@@ -122,16 +122,6 @@ static void MotorSound(UAudioComponent* Audio, double Rpm, double Pedal, double 
                 StepSound=.52*S.footLow+.12*S.heel*S.intake+S.sole*S.toe*(.19*S.hiss+.075*Noise);
                 S.heel*=.99885;
             }else S.footVelocity=S.footLow=0.;
-            // The sleeve rustle precedes contact. A short damped mode is
-            // excited only at a confirmed hit, independent of engine gain.
-            if(S.swish+S.thud>.00001){
-                StepSound+=.45*S.swish*(1.-S.swish)*S.intake;
-                S.swish*=.99969;
-                S.slope+=.016*(S.thud*Noise-S.resonance-.09*S.slope);
-                S.resonance+=.016*S.slope;
-                StepSound+=1.24*S.resonance+.26*S.thud*S.hiss;
-                S.thud*=.99874;
-            }else S.resonance=S.slope=0.;
             const double Mix=S.gain*(S.distanceGain*(Engine+Road+Surface+Shift+Tires*(1.-.9*Dirt)+Collision)+StepSound);
             Buffer[J]=int16(32000.*Mix/(1.+FMath::Abs(Mix)));
         }

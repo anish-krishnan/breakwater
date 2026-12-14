@@ -11,7 +11,7 @@ struct TireSpray {
     static constexpr int capacity=72;
     Puff drops[capacity]{};
     struct Contact { XY last; double volume=0; bool valid=false; };
-    Contact wheels[7][4]{};
+    Contact wheels[Drive::vehicleCount][4]{};
     int emitted=0;
     double clock=-1.;
     std::uint32_t seed=0x3518f4d1;
@@ -78,8 +78,8 @@ struct TireSpray {
             if(a.z<groundHeight(a.at.x,a.at.y))a.life=0.;
         }
         roll(0,drive.car,dt);
-        for(int i=0;i<6;++i){
-            const auto pose=drive.demo?traffic(i,drive.time):drive.cars[i].pose;
+        for(int i=0;i<drive.activeTraffic();++i){
+            const auto pose=drive.trafficPose(i);
             const auto delta=physics::at(pose)-physics::at(drive.car);
             if(delta.dot(delta)<32*32)roll(i+1,pose,dt);
             else for(auto& w:wheels[i+1])w={};

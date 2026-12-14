@@ -61,7 +61,7 @@ int main(){
     checkStride();
     double worstLock=0,maxBend=0,maxTurn=0,maxLift=0,deltaZ=0,maxHipDelta=0;
     int checks=0;
-    for(int style=0;style<16;style++){
+    for(int style=0;style<Drive::walkerTotal;style++){
         for(int j=0;j<12;j++){
             auto mesh=person(style,j);
             assert(!mesh.data.empty() && mesh.data.size()%3==0);

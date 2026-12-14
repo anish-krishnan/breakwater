@@ -205,8 +205,103 @@ def normals(points,indices):
     return [tuple(x/math.hypot(*p) for x in p) if math.hypot(*p)>1e-10 else None for p in result]
 
 
+def release_sleeve(src, norm, uv, indices):
+    """Unstitch Walker3's inner left sleeve from the torso below the elbow.
+
+    Cut the single strip that bridges the two surfaces. Preserve all outer
+    UV islands and close each side independently, joining them at the armpit.
+    Return the arm membership of each welded source vertex below the cut.
+    """
+    floor = min(y for x,y,z in src)
+    ids = {}
+    links = [ids.setdefault(p,len(ids)) for p in src]
+    pos = [(z*1000.,x*1000.,(y-floor)*1000.) for x,y,z in ids]
+    seam = [(0,222),(970,217),(1030,205),(1100,189),(1200,165)]
+    sleeve = [y > curve(z,seam) for x,y,z in pos]
+    cut, keep = set(), []
+    for tri in zip(*[iter(indices)]*3):
+        welded = [links[k] for k in tri]
+        if (all(800 < pos[i][2] < 1180 for i in welded) and
+                0 < sum(sleeve[i] for i in welded) < 3):
+            for a,b in zip(welded,welded[1:]+welded[:1]):
+                if (b,a) in cut:
+                    cut.remove((b,a))
+                else:
+                    cut.add((a,b))
+        else:
+            keep.extend(tri)
+    # The border contains two arcs and two short edges at the underarm.
+    edges = dict(cut)
+    if len(edges) != len(cut) or not edges:
+        raise ValueError('Expected one welded sleeve boundary')
+    begin, = [b for a,b in cut if sleeve[b] and not sleeve[a]]
+    loop = [begin]
+    while edges and edges[loop[-1]] != begin:
+        loop.append(edges.pop(loop[-1]))
+    if len(edges)!=1 or len(loop)<30:
+        raise ValueError('Unexpected holes in sleeve')
+    arm = [i for i in loop if sleeve[i]]
+    shirt = [i for i in loop if not sleeve[i]]
+    if len(loop)!=50 or loop != arm+shirt:
+        raise ValueError('Unexpected branch in sleeve boundary')
+
+    # Sample the underside from a small patch of clean fabric in the chest
+    # atlas. Give it its own UV island, preserving normals at the cut.
+    texel = min(range(len(src)),key=lambda j: math.dist(pos[links[j]],(142,0,1240)))
+    u,v = uv[texel]
+    duplicate = {}
+    original = list(ids)
+    normal = dict(zip(links,norm))
+    for i in loop:
+        duplicate[i] = len(src)
+        src.append(original[i])
+        norm.append(normal[i])
+        x,y,z = pos[i]
+        uv.append((u+x*.000018,v+(1090-z)*.000018))
+
+    indices[:] = keep
+    sides = {p: sleeve[i] for p,i in ids.items() if 755 < pos[i][2] < 1180 and pos[i][1]>100}
+    return sides, [duplicate[i] for i in arm], [duplicate[i] for i in shirt]
+
+
+def seal_sleeve(arm, shirt, indices, links, fitted):
+    points = {i:fitted[links[i]] for i in arm+shirt}
+    def patch(i,j,k):
+        indices.extend((i,j,k))
+
+    def turn(a,b,c):
+        x,_,z = points[a]
+        return (points[b][0]-x)*(points[c][2]-z)-(points[c][0]-x)*(points[b][2]-z)
+
+    # Clip the best-shaped valid ear in the local XZ plane. The rings may be
+    # concave, so a fan around a single centre can overlap or invert.
+    def cap(ring,sign):
+        while len(ring)>3:
+            ears = []
+            for n,b in enumerate(ring):
+                a,c = ring[n-1],ring[(n+1)%len(ring)]
+                if sign*turn(a,b,c)<=0:
+                    continue
+                if any(min(sign*turn(a,b,p),sign*turn(b,c,p),sign*turn(c,a,p))>=0
+                       for p in ring if p not in (a,b,c)):
+                    continue
+                perimeter = sum(math.dist(points[i],points[j]) for i,j in ((a,b),(b,c),(c,a)))
+                ears.append((perimeter**2 / abs(turn(a,b,c)),n,a,b,c))
+            _,n,a,b,c = min(ears)
+            patch(a,b,c)
+            ring.pop(n)
+        patch(*ring)
+
+    patch(arm[-1],shirt[0],shirt[-1])
+    patch(arm[-1],shirt[-1],arm[0])
+    cap(arm,1)
+    cap(shirt,-1)
+
+
 def convert(style, path):
     src,norm,uv,indices = unpack(path)
+    if style == 3:
+        left,sleeve,body = release_sleeve(src, norm, uv, indices)
     # Walker 0 was scanned with the legs welded to a solid skirt bottom.
     # Split triangles at a horizontal section just below the cloth. Preserve
     # UV seams and the scan's original vertex ordering within each island.
@@ -230,14 +325,48 @@ def convert(style, path):
     ids = {}
     links = [ids.setdefault((leg,src[j]),len(ids)) for leg,j in zip(sections,originals)]
     shins = {idx for (leg,point),idx in ids.items() if leg}
-    welded = [links[j] for j in indices]
     points,weights = fit(style,[point for leg,point in ids],shins)
+    if style == 3:
+        # The left sleeve now has separate surfaces. Preserve the relative
+        # depth of the fold, easing the full correction into the underarm.
+        for p,is_arm in left.items():
+            i = ids[None,p]
+            x,y,z = points[i]
+            factor = 1-smooth(1.066,1.128,z)
+            old = weights[i][3]+weights[i][7]
+            shift = (1.-old)*factor if is_arm else 0.
+            width = .185-curve(z*1000,[(0,233),(820,233),(1117,208),(1424,180)])*.001
+            offset = curve(z*1000,[(0,44),(820,44),(1117,-10),(1424,0)])*.001
+            # Keep a few millimetres of clearance under the moving sleeve.
+            gap = -.010*smooth(.78,.96,z) if is_arm else .004*old
+            points[i] = (x-shift*offset,y-shift*width+gap*factor,z)
+            elbow = 1-smooth(1.054,1.187,z)
+            chest = smooth(.928,1.105,z)
+            target = [0.]*12
+            if is_arm:
+                target[3],target[7] = 1-elbow,elbow
+            else:
+                target[0],target[11] = 1-chest,chest
+            # Preserve the original trousers and hip partition below the belt.
+            if is_arm or old>0.:
+                weights[i] = [w+(t-w)*factor for w,t in zip(weights[i],target)]
+
+        # Smooth the ragged cut in the local plane, keeping the aperture
+        # and the existing UV perimeter. The added UV splits are last.
+        ring = [links[i] for i in sleeve+body]
+        for _ in range(2):
+            current = points[:]
+            for k,i in enumerate(ring):
+                x,y,z = current[i]
+                a,b = current[ring[k-1]],current[ring[(k+1)%len(ring)]]
+                points[i] = (.52*x+.24*(a[0]+b[0]),y,.52*z+.24*(a[2]+b[2]))
+        seal_sleeve(sleeve,body,indices,links,points)
+    welded = [links[j] for j in indices]
     graph = neighbours(points, welded)
     if style == 3:
         # In the scan the right hand is detached from the thigh. Follow the
         # surface from the cuff to just below the armpit. Clear stray weights
         # both ways, so raising the arm cannot drag the hem along with it.
-        # The opposite sleeve touches the garment, so it stays blended.
         seed = max((i for i,p in enumerate(points) if .93 < p[2] < .98),
                    key=lambda i: points[i][1])
         arm = {seed}

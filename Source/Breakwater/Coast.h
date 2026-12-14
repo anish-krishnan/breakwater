@@ -690,23 +690,59 @@ inline void coast(Mesh& solid,Mesh& glow,Mesh& panes){
                 box(glow,x,3.778,2.014,.563,.414,.411,0xffbe74);
             }
         }
-        // Fan palms clustered in front of the ferry stops. At this distance a
-        // folded silhouette reads more clearly than individual leaflets.
+        // Project a planted quay from the sea wall. The old palm groups
+        // could sit over open water or inside the glazed ferry concourse.
+        // Keep these out of the industrial jetties and the approach spans.
         for(int clump=0;clump<11;clump++){
-            double x=(clump-5)*46+12*random();
-            if((district==2&&std::abs(x-120)<66)||(district==3&&std::abs(x+128)<66))continue;
-            for(int tree=0;tree<3;tree++){
-                V base=at(x+tree*5.18,7.45,1.3);
-                V crown=base+z*(6+6*random())+tangent*(2*random()-1);
-                beam(base,crown,.259,0x594538);
-                for(int j=0;j<10;j++){
-                    double theta=j*2.4+tree;
-                    V leaf(std::cos(theta),std::sin(theta),0),rim(-leaf.y,leaf.x,0);
-                    V fold=crown+leaf*1.85+z*(j%3*.94);
-                    V tip=fold+leaf*1.57-z*(1.12+random());
-                    RGB green=j%3?0x44624e:0x717b4f;
-                    solid.tri(crown,fold-rim*.63,fold+rim*.63,green);
-                    solid.tri(fold+rim*.63,fold-rim*.63,tip,green);
+            const double x=(clump-5)*46+18*random()-5;
+            if((district==2 && std::abs(x-120)<76) || (district==3 && std::abs(x+128)<76) ||
+               ((district==0 || district==2) && std::abs(x-(district==0?173:-173))<21))continue;
+            const double front=16.4+3.2*random(),w=17.+9.*random();
+            box(solid,x,(front+2)*.5,-.35,w,front-2,4.28,0x776a5c);
+            box(solid,x,front,-.98,w+.18,.39,1.56,0x393d3b);
+            box(solid,x,front,1.72,w+.56,.76,.32,0xbfb7a5);
+            box(solid,x,front-2.6,1.84,w-1.1,3.74,.32,0x514837);
+            for(int edgeSign:{-1,1})box(solid,x+edgeSign*(w*.5-1),front+.26,.15,.72,.69,3.83,iron);
+            // Low, wind-sheared shrubs with smooth normals and shaded roots.
+            // Use overlapping lobes so the hedge breaks up against the sky.
+            for(int b=0;b<7;++b){
+                const double r=1.15+1.18*random();
+                const V root=at(x+(b-3)*(w-5)/7.,front-1.67-random(),1.82);
+                const Vertex peak{root+z*(r*(.71+.6*random()))+tangent*.41,z,0x809154};
+                Vertex low[6],edge[6];
+                for(int i=0;i<6;++i){
+                    const double a=i*pi/3.+b;
+                    const V d(std::cos(a),std::sin(a),0);
+                    low[i]={root+d*(r*.73),d,0x2e493e};
+                    edge[i]={root+d*(r*(.72+.21*random()))+z*(r*(.32+.29*random())),
+                             (d+z*.42).unit(),i%2?0x52683fu:0x5a7551u};
+                }
+                for(int i=0;i<6;++i){
+                    const int next=(i+1)%6;
+                    solid.data.insert(solid.data.end(),{low[i],low[next],edge[next],
+                        low[i],edge[next],edge[i],edge[i],edge[next],peak});
+                }
+            }
+            const int trees=2+int(3*random());
+            for(int tree=0;tree<trees;tree++){
+                const V base=at(x+(tree-(trees-1)*.5)*(w-5)/trees,front-2.6+random(),1.82);
+                const V crown=base+z*(5.3+6.9*random())+tangent*(2.9*random()-1.45);
+                const V elbow=(base+crown)*.5+tangent*(.8*random()-.4);
+                beam(base,elbow,.245,0x655347);
+                beam(elbow,crown,.184,0x756453);
+                const double phase=random()*2*pi,spread=.79+.32*random();
+                for(int j=0;j<13;j++){
+                    const double a=j*2.39996+phase,age=j/12.;
+                    const V leaf(std::cos(a),std::sin(a),0),rim(-leaf.y,leaf.x,0);
+                    const V fold=crown+(leaf*(1.06+age)+z*(2.1-age*2.71))*spread;
+                    const V tip=fold+(leaf*(1.14+.71*random())-z*(.34+1.55*age+random()))*spread;
+                    const V wide=rim*(.43+.38*random()),rib=fold+z*.296;
+                    const RGB green=j<4?0x839450:j<10?0x48684d:0x666d39;
+                    const RGB shade=flora::tint(green,.83);
+                    solid.tri(crown,fold-wide,rib,shade);
+                    solid.tri(crown,rib,fold+wide,green);
+                    solid.tri(fold-wide,tip-wide*.18,rib,green);
+                    solid.tri(rib,tip+wide*.18+z*.14,fold+wide,shade);
                 }
             }
         }

@@ -1,9 +1,12 @@
 """Create a portable source snapshot without signing information or Unreal binaries."""
 from pathlib import Path
+import argparse
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
-out = root / 'BuildOutput' / 'Breakwater-Waterfront-source.zip'
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--output', type=Path, default=root / 'BuildOutput' / 'Breakwater-Waterfront-source.zip')
+out = parser.parse_args().output
 out.parent.mkdir(exist_ok=True)
 include = ('Source', 'Scripts', 'Tests', 'Preview', 'Content/Python', 'Content/Crowd',
            'Build/Surfaces', 'Build/Crowd', 'Build/Lighting', 'Content/Lighting')
@@ -36,6 +39,13 @@ with zipfile.ZipFile(out) as z:
     assert sum(x.endswith('.bwl') for x in z.namelist())==8
     assert z.getinfo("Build/Crowd/T_Cornea.tga").file_size==18+256*128*3
     assert z.getinfo("Content/Lighting/Actors.bwp").file_size==580697
+    assert z.getinfo("Content/Lighting/Sunset.bws").file_size == 8 + 1536 * 384 * 2
+    for item in ("Scripts/scan-riprap.py", "Scripts/frame-report.py", "Scripts/SolarVisibility.inl",
+                 "Source/Breakwater/RiprapProfiles.inl", "Source/Breakwater/WetStreet.inl",
+                 "Source/Breakwater/PhoneReplay.h", "Source/Breakwater/FacialDetail.h",
+                 "Source/Breakwater/StaticCorners.h", "Source/Breakwater/Optics.h",
+                 "Source/Breakwater/ReplayStill.h", "Tests/ReplayStillTests.cpp"):
+        assert z.getinfo(item).file_size > 0
     assert z.getinfo("Build/Lighting/T_CarSky.tga").file_size>0
     assert sum(x.endswith('.bwc') for x in z.namelist())==6
     for i in range(6):

@@ -521,41 +521,50 @@ inline void marina(Mesh& m, Mesh& glow, Mesh& panes){
         const bool furled=style==8 || style==5;
         const double radiusV=1.78+.115*std::sin(phase);
         const double peak=3.24+.132*std::cos(phase);
-        auto canopy=[&](int index,double r,double h){
-            double a=2*pi*index/24+phase;
+        // Twelve stitched gores. Sag the canvas between ribs and cut a
+        // shallow scallop into the bound valance. Folded canopies retain
+        // their alternating pleats under the tie.
+        const int sections=furled?24:48;
+        auto canopy=[&](int index,double t){
+            double a=2*pi*index/sections+phase;
+            if(furled){
+                double fold=index%2;
+                double r=(.282-.113*fold)*t;
+                return p+V(r*std::cos(a),r*std::sin(a),peak-(1.51+.117*fold)*t);
+            }
+            double sag=std::sin(pi*(index%4)/4.);
+            double r=(radiusV-.047*sag)*t;
+            double h=peak-.715*std::pow(t,.664)-.061*sag*std::sin(t*1.916);
             return p+V(r*std::cos(a),r*std::sin(a),h);
         };
         m.pole(p,p+up*peak,.046,teak,6);
-        m.pole(p+up*(peak-.04),p+up*(peak+.088),.075,trim,6);
-        m.pole(p+up*.916,p+up*1.02,.638,0x976447,16);
-        rod(m,p+up*.094,p+up*.456,.142,ink,8);
-        m.pole(p,p+up*.103,.409,steel,9);
+        m.pole(p+up*(peak-.04),p+up*(peak+.088),.075,trim,8);
+        m.pole(p+up*.916,p+up*1.02,.638,0x976447,24);
+        m.pole(p+up*.935,p+up*.967,.643,0x7d5032,24);
+        rod(m,p+up*.094,p+up*.916,.095,ink,8);
+        m.pole(p,p+up*.103,.409,steel,12);
         const RGB cloth=style==6||style==9?0xce9d69:style==11?0x28686c:color;
-        for(int j=0;j<24;j++){
-            RGB paint=(style%3 && (j/2)%2)?0xf0e4ce:cloth;
-            auto fabric=[&](int index,double t){
-                bool fold=index%2;
-                if(furled)return canopy(index,(fold?.167:.28)*t,peak-1.51*t-.117*fold*t);
-                return canopy(index,radiusV*t-(fold?.044:0.)*t,
-                    peak-.715*std::pow(t,.664)-(fold?.077:0.)*std::sin(t*1.916));
-            };
-            V a=fabric(j,1.),b=fabric(j+1,1.);
-            V c=fabric(j,.47),d=fabric(j+1,.47);
-            V low=a-up*(.159+.069*(j%2)),lower=b-up*(.159+.069*((j+1)%2));
+        for(int j=0;j<sections;j++){
+            const int pitch=sections/12;
+            RGB paint=(style%3 && (j/pitch)%2)?port_arch::linen:0xe0000000u|cloth;
+            V a=canopy(j,1.),b=canopy(j+1,1.);
+            V c=canopy(j,.47),d=canopy(j+1,.47);
+            auto drop=[&](int i){return up*(.125+.059*std::sin(pi*(i%pitch)/pitch));};
+            V low=a-drop(j),lower=b-drop(j+1);
             m.tri(p+up*peak,c,d,paint);
             m.quad(c,a,b,d,paint);
             m.quad(a,low,lower,b,paint);
-            m.quad(low,low-up*.034,lower-up*.034,lower,0xe9d7bd);
-            if(!furled && j%3==0){
-                rod(m,p+up*(peak-1.13),c-up*.04,.024,teak,3);
-                rod(m,c-up*.04,a-up*.027,.021,teak,3);
+            m.quad(low,low-up*.027,lower-up*.027,lower,port_arch::piping);
+            if(!furled && j%pitch==0){
+                rod(m,p+up*(peak-1.13),c-up*.04,.022,teak,3);
+                rod(m,c-up*.04,a-up*.027,.018,teak,3);
             }
         }
         if(furled)rod(m,p+up*(peak-1.18),p+up*(peak-1.08),.226,ivory,12);
         for(int k:{-1,1}){
             V s=p+V(.085*std::sin(1.5*style),k*(.968+.055*std::sin(.82*style)),0);
             m.box(s+up*.51,.52,.49,.082,teak);
-            m.box(s+up*.575,.5,.472,.068,color==petrol?0xbaa475:0x486563);
+            m.box(s+up*.575,.5,.472,.068,color==petrol?0xe0baa475:0xe0486563);
             m.box(s+up*.988+V(0,k*.25,0),.52,.064,.077,teak);
             for(int j=-2;j<=2;j++)
                 m.box(s+up*.786+V(j*.095,k*.21,0),.076,.052,.341,0x976447);
@@ -586,7 +595,7 @@ inline void marina(Mesh& m, Mesh& glow, Mesh& panes){
                 V a=cable(j);
                 rod(m,a,cable(j+1),.018,ink,3);
                 rod(m,a,a-up*.14,.032,steel,3);
-                glow.pole(a-up*.24,a-up*.13,.067,lamp,5);
+                // The opal diffusers and ferrules are supplied by facadeDetail.
             }
         }
         double mid=x+count*2.275;
@@ -595,7 +604,13 @@ inline void marina(Mesh& m, Mesh& glow, Mesh& panes){
         m.box({mid,18.78,1.59},width,.21,3,theme);
         m.box({mid,16.38,.626},width,.83,1.04,theme);
         m.box({mid,16.35,1.17},width+.15,.98,.112,ivory);
-        m.box({mid,17.17,3.31},width+.55,3.96,.19,teak);
+        m.box({mid,17.17,3.31},width+.55,3.96,.19,0x815739);
+        // Slatted soffit and end grain under the overhang.
+        for(int j=0;j<16;j++){
+            double y=15.243+j*.244;
+            V a(mid-.5*width-.238,y,3.201),b=a+V(width+.476,0,0);
+            m.quad(a,a+V(0,.225,0),b+V(0,.225,0),b,j%3?0x905641:0x976447);
+        }
         glow.box({mid,15.18,3.25},width+.6,.045,.087,lamp);
         for(int i=0;i<5;i++)
             m.box({mid,15.24,3.36+.116*i},width+.55,.108,.072,theme);
@@ -629,10 +644,22 @@ inline void marina(Mesh& m, Mesh& glow, Mesh& panes){
         m.box({mid,15.9,1.047},width,.123,.094,0x905641);
         auto sign=[&](double u,const char* text,int n){
             V center(u,15.12,3.68),right(-1,0,0);
-            m.box(center,n*.48+.53,.177,.958,0x1c393b);
-            for(int k:{-1,1})m.box(center+up*(k*.443),n*.48+.57,.19,.069,0xb08a61);
+            // Stepped brass frame with a dark inner reveal, rolled corners
+            // and enamel fasteners. The glow is confined to the letter faces.
+            double widthSign=n*.48+.53;
+            m.box(center,widthSign,.177,.958,0x1c393b);
+            for(int k:{-1,1}){
+                m.box(center+up*(k*.443),widthSign+.04,.208,.069,0xb08a61);
+                m.box(center+up*(k*.391),widthSign,.19,.022,0x695345);
+                V end=center+right*(k*(widthSign*.5-.017));
+                m.box(end,.068,.207,.864,0xb08a61);
+                for(int t:{-1,1}){
+                    V bolt=end+V(k*.103,-.085,t*.323);
+                    m.pole(bolt,bolt+V(0,-.023,0),.031,0xcdac7d,6);
+                }
+            }
             for(int j=0;j<n;j++)
-                port_arch::letter(glow,center+right*((j-.5*(n-1))*.48)+V(0,-.108,0),right,.574,text[j],0xf4d3a7);
+                port_arch::letter(glow,center+right*((j-.5*(n-1))*.48)+V(0,-.108,0),right,.541,text[j],0xe9bd8c);
         };
         if(theme==petrol)sign(mid,"REEF",4);
         else sign(mid,"SALT MARKET",11);
@@ -649,12 +676,12 @@ inline void marina(Mesh& m, Mesh& glow, Mesh& panes){
             if(!(i%2)){
                 V note(xx+2.866,16.245,2.517);
                 m.box(note,.954,.096,1.289,0x976447);
-                m.box(note+V(0,-.057,0),.829,.033,1.158,0x20302b);
-                for(int j=0;j<8;j++){
-                    V row=note+V(-.343,-.081,.425-.117*j);
-                    V span(.325+.047*((i+j*3)%5),0,0);
-                    m.quad(row,row+span,row+span+up*.034,row+up*.034,j==0?0xe99a6a:0xc3c8b7);
-                    m.box(row+V(.653,0,0),.099,.016,.031,0xc0c7bc);
+                // Suspend the chalkboard from a pair of leather straps.
+                // Its menu lettering is batched with the facade hardware.
+                for(int k:{-1,1}){
+                    V strap=note+V(.306*k,-.056,.627);
+                    m.box(strap,.057,.021,.217,0x734430);
+                    m.pole(strap,strap+V(0,-.017,0),.019,0xc29361,6);
                 }
                 m.box({xx+2.433,16.152,1.309},.42,.375,.152,0x344b4b);
                 m.box({xx+2.433,16.217,1.522},.4,.073,.305,ink);

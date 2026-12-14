@@ -110,7 +110,7 @@ private:
                 vehicle(shell,2.55,1.27,world.elevation+1.26);
                 vehicle(shell,1.36,1.04,world.elevation+(world.tallCar(0)?1.97:world.vehicleId(0)?1.72:1.51));
             }
-            for(int i=0;i<6;++i){
+            for(int i=0;i<world.activeTraffic();++i){
                 const auto& c=world.cars[i];
                 const Pose p=world.trafficPose(i);
                 vehicle(p,c.lengthRadius+.21,c.widthRadius+.17,groundHeight(p.x,p.y)+1.91);
@@ -184,7 +184,7 @@ public:
     static bool clearPath(const Drive& d,XY origin,XY end){
         Sweep ray{origin,end-origin,1.32,0.};
         ray.architecture();
-        for(int i=0;i<=6;i++){
+        for(int i=0;i<=d.activeTraffic();i++){
             const Pose car=i?d.cars[i-1].pose:d.car;
             ray.vehicle(car,d.vehicleId(i)?2.3:2.39,1.04,2.);
         }

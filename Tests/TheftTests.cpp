@@ -97,25 +97,27 @@ static void restrictions(){
 
 static void wholeFleet(){
     Drive world;
+    world.crowdEnabled=true;
+    constexpr int count=Drive::trafficCount;
     OnFoot player;
-    for(int i=0;i<6;i++){
+    for(int i=0;i<count;i++){
         world.cars[i].pose={10.*i,2.5,0};
         world.cars[i].velocity={};
     }
     // Take each vehicle, then reverse the sequence to reclaim every car.
-    for(int i=0;i<12;i++){
-        const int slot=i<6?i+1:12-i;
+    for(int i=0;i<2*count;i++){
+        const int slot=i<count?i+1:2*count-i;
         const Pose target=world.trafficPose(slot-1);
         assert(player.toggle(world));
         player.pose={target.x,target.y-1.5,turn};
-        assert(player.entrySlot(world)==slot && world.isTheft(slot)==(i<6));
-        assert(player.toggle(world) && world.vehicleId(0)==(i<6?slot:slot-1));
+        assert(player.entrySlot(world)==slot && world.isTheft(slot)==(i<count));
+        assert(player.toggle(world) && world.vehicleId(0)==(i<count?slot:slot-1));
         unsigned ids=0;
-        for(int j=0;j<=6;j++)ids|=1u<<world.vehicleId(j);
-        assert(ids==127u);
+        for(int j=0;j<=count;j++)ids|=1u<<world.vehicleId(j);
+        assert(ids==(1u<<Drive::vehicleCount)-1);
     }
     for(int i=0;i<300;i++)world.update({});
-    for(int slot=1;slot<=6;slot++){
+    for(int slot=1;slot<=count;slot++){
         assert(!world.hasDriver(slot) && !world.isTheft(slot));
         assert(world.trafficPose(slot-1).x==10.*(slot-1));
     }

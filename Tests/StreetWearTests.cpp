@@ -12,7 +12,7 @@ int main(){
     streetWear(paint,duplicate);
     assert(paint.data.size()==roadwork.data.size()+3 && duplicate.data.size()==fixtures.data.size());
     assert(paint.data.front().rgb==0xeeeeee);
-    int polished=0,sidewalk=0,centers=0;
+    int polished=0,sidewalk=0,centers=0,cracks[2]={};
     for(const auto* m:{&roadwork,&fixtures}){
         assert(!m->data.empty() && m->data.size()%3==0);
         for(size_t i=0;i<m->data.size();i+=3){
@@ -36,6 +36,12 @@ int main(){
                 if(p.z>.1){
                     assert(d>6.23 && p.z>.12);
                     ++sidewalk;
+                    if(vertex.rgb==weathering::finish(0x514a42,122)){
+                        assert(p.z<.122);
+                        assert(p.y< -10. || std::abs(p.x-62.)>2.);
+                        assert(!approach({p.x,p.y,0}));
+                        ++cracks[lateral(p.x,p.y)>0];
+                    }
                 }else assert(d<6.);
                 if(m==&roadwork){
                     assert((vertex.rgb>>24)>0);
@@ -45,6 +51,7 @@ int main(){
         }
     }
     assert(polished>500 && sidewalk>500);
+    assert(cracks[0]>480 && cracks[1]>480);
     assert(centers==14*4);
     size_t triangles=(roadwork.data.size()+fixtures.data.size())/3;
     assert(triangles<32000);

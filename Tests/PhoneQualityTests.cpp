@@ -5,7 +5,16 @@
 int main(){
     bw::PhoneQuality q;
     assert(q.fps()==30 && q.scale==100);
-    for(int i=0;i<10;i++)assert(!q.evaluate(90,5.,68));
+    for(int i=0;i<10;i++)assert(!q.evaluate(90,5.,68,0,12)); // CPU bound
+    assert(!q.evaluate(100,5.,56,0,44));
+    assert(q.evaluate(100,5.,56,0,44) && q.scale==95);
+    assert(q.evaluate(150,5.,34,2) && q.scale==90);
+    assert(q.evaluate(150,5.,34,3) && q.scale==80);
+    for(int i=0;i<6;i++)assert(!q.evaluate(150,5.,34,1,22));
+    for(int i=0;i<12;i++)q.evaluate(150,5.,34,0,22);
+    assert(q.scale==100);
+    for(int i=0;i<10;i++)q.evaluate(90,5.,68);
+    assert(q.scale==80 && q.fps()==30);
     bw::TouchDrive touch;
     bw::Finger points[5]={{.62,.10,true}};
     auto p=touch.update(points,2.,false,true);

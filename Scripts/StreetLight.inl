@@ -72,16 +72,19 @@ void bakeStreet(bool vehicle=false){
                 light=V(sky[pixel+2],sky[pixel+1],sky[pixel])*(1./255.);
                 light=mul(light,light)*1.85+V(.08,.105,.145);
             }else{
-                const auto& t=faces[r.index];
-                V n=t.a.cross(t.b).unit();
-                if(dot(n,d)>0)n=n*(-1.);
-                Ray shadow(origin+d*r.dist+n*.018,sun,110);
-                shadow.trace();
-                const double key=shadow.index<0?std::max(0.f,dot(n,sun)):0.;
-                const V c=color(t.rgb);
-                const V diffuse=mul(c,c);
-                light=mul(diffuse,V(.22,.26,.34)+V(1.,.78,.49)*(key*1.45));
-                if(t.emissive)light=diffuse*3.6;
+                SurfaceHit hit(r);
+                if(hit.emissive)light=hit.albedo*3.6;
+                else{
+                    // Give each subpixel a different diffuse direction. The
+                    // quartet is symmetric in the local tangent frame.
+                    V fill(.22,.26,.34);
+                    if(r.dist<75.f){
+                        V sample((du-.5)*2,(dv-.5)*2,std::sqrt(.5));
+                        V local=bounce(hit,sample);
+                        fill=fill+(local-fill)*(.7*falloff(r.dist,75.f));
+                    }
+                    light=mul(hit.albedo,fill+V(1.,.78,.49)*(hit.sunlit()*1.45));
+                }
                 light=light+V(.45,.5,.57)*limit(r.dist/440.,0.,.6);
             }
             result=result+light*.25;

@@ -37,9 +37,14 @@ inline double lateral(double x,double y) {
     double a=std::abs(x-60)-90,b=std::abs(y+50)-28;
     return std::hypot(std::max(a,0.),std::max(b,0.))+std::min(0.,std::max(a,b))-radius;
 }
+// Replay cars travel at a common speed on each lane so spacing is stable
+// across laps. Live drivers have their own cruise and following preferences.
+constexpr int baseTraffic=6,replayTraffic=12;
+constexpr double extraStations[]={109.,48.,194.,79.,398.,459.,332.,237.,552.,511.};
 inline Pose traffic(int i,double time){
     int dir=i%2?-1:1;
-    Pose p=route((i/2)*length/3+(dir==1?85:143)+dir*time*(dir==1?10:12),dir*2.5);
+    const double station=i<baseTraffic?(i/2)*length/3+(dir==1?85:143):extraStations[i-baseTraffic];
+    Pose p=route(station+dir*time*(dir==1?10:12),dir*2.5);
     if(dir<0) p.yaw+=pi;
     return p;
 }
@@ -165,7 +170,7 @@ struct Drive {
     double sideways=0,slip=0,yawRate=0,steerAngle=0;
     double rpm=900,shift=0,acceleration=0,handbrake=0;
     int gear=1;
-    bool demo=false;
+    bool demo=false,showcase=false;
     // While the player walks, the original car remains in the contact
     // solver as a fixed obstacle and traffic continues around both of them.
     bool parked=false;
@@ -182,30 +187,36 @@ struct Drive {
     using Body=physics::Body;
     double elevation=0, impactSpeed=0;
     Pose impactPoint;
-    double damage[7][4]={};
-    PanelDamage dents[7]={};
-    Body cars[6]={};
-    // Physics slot 0 is the controlled car, 1..6 are cars[] in order.
+    static constexpr int trafficCount=baseTraffic+sizeof(extraStations)/sizeof(extraStations[0]);
+    static_assert(replayTraffic<=trafficCount);
+    static constexpr int vehicleCount=trafficCount+1;
+    static_assert(vehicleCount<=32,"Vehicle identifiers must fit the ownership and solver masks");
+    bool fullDistrict()const{return crowdEnabled && (!demo || showcase);}
+    int activeTraffic()const{return !crowdEnabled?baseTraffic:fullDistrict()?trafficCount:replayTraffic;}
+    double damage[vehicleCount][4]={};
+    PanelDamage dents[vehicleCount]={};
+    Body cars[trafficCount]={};
+    // Physics slot 0 is the controlled car, followed by cars[] in order.
     // Identity travels with the body; ownership survives parking it again.
-    int vehicleIds[7]={0,1,2,3,4,5,6};
+    int vehicleIds[vehicleCount]={};
     unsigned claimed=1;
     int vehicleId(int slot)const{return vehicleIds[slot];}
     bool isTheft(int slot)const{
-        return slot>0 && slot<=6 && !(claimed & (1u<<vehicleId(slot)));
+        return slot>0 && slot<=activeTraffic() && !(claimed & (1u<<vehicleId(slot)));
     }
     bool hasDriver(int slot)const{
         return slot==0?!parked:isTheft(slot) && vehicleId(slot)!=6;
     }
     bool readyToEnter(int slot)const{
-        if(!parked || demo || slot<0 || slot>6)return false;
+        if(!parked || demo || slot<0 || slot>activeTraffic())return false;
         if(!slot)return true;
         const auto& a=cars[slot-1];
         return a.recovery<=0. && std::abs(a.spin)<.25 && a.velocity.dot(a.velocity)<1.25*1.25;
     }
-    bool tallCar(int slot)const{
-        const int id=vehicleId(slot);
-        return id==1 || id==4 || id==5;
+    static constexpr bool tallIdentity(int id){
+        return id==1 || id==4 || id==5 || id==8 || id==9 || id==12 || id==13 || id==16;
     }
+    bool tallCar(int slot)const{return tallIdentity(vehicleId(slot));}
     double tireRadius(int slot)const{return wheelRadius*(vehicleId(slot)?.899:1.);}
     void matchHull(Body& a,int slot)const{
         a.lengthRadius=vehicleId(slot)?(tallCar(slot)?2.27:2.30):physics::halfLength;
@@ -215,12 +226,13 @@ struct Drive {
     Pose walkers[14]={};
     int propCount=0,walkerCount=0;
     Drive(){
-        for(int i=0;i<6;i++){
+        for(int i=0;i<trafficCount;i++){
+            vehicleIds[i+1]=i+1;
             cars[i].pose=traffic(i,0);
             cars[i].velocity=physics::heading(cars[i].pose)*(i%2?12.:10.);
         }
         // Unattended sedan on the opposite curb. The hands-free replay
-        // still samples the original six traffic routes through trafficPose.
+        // still samples the moving routes through trafficPose.
         cars[5].pose={-22.,-4.85,pi};
         cars[5].velocity={};
     }
@@ -532,8 +544,8 @@ struct Drive {
         const XY f=physics::heading(next);
         Body player{next,f*speed+f.right()*sideways,yawRate};
         matchHull(player,0);
-        Pose previous[6];
-        for(int i=0;i<6;i++){
+        Pose previous[trafficCount];
+        for(int i=0;i<activeTraffic();i++){
             auto old=cars[i].pose;
             previous[i]=old;
             follow(i);

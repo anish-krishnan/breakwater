@@ -7,17 +7,16 @@ namespace bw {
 struct Encounters {
     using XY=physics::XY;
     static constexpr int guestBase=Drive::maxPeople;
-    static constexpr double punchDuration=.55,greetDuration=1.45;
-    enum class Event { None, Swing, Hit, Hello, Busy, NoListener, Theft, Protest };
+    static constexpr double greetDuration=1.45;
+    enum class Event { None, Hello, Busy, NoListener, Theft, Protest };
     Event event=Event::None;
-    double punch=-1.,greet=-1.,aim=0.;
-    int target=-1,previous=-1,reply=0,contacts=0;
-    bool fired=false;
+    double greet=-1.,aim=0.;
+    int target=-1,previous=-1,reply=0;
 
     static XY location(const Drive& d,int who){
         return who>=guestBase?d.guests[who-guestBase]:physics::at(d.personPose(who));
     }
-    static int select(const Drive& d,Pose here,bool talk){
+    static int select(const Drive& d,Pose here){
         if(!d.parked || d.demo)return -1;
         const XY origin=physics::at(here),forward=physics::heading(here);
         int best=-1;
@@ -25,17 +24,17 @@ struct Encounters {
         auto consider=[&](int who){
             const XY delta=location(d,who)-origin;
             const double range=delta.magnitude();
-            if(range<.01 || range>(talk?3.15:1.10))return;
+            if(range<.01 || range>3.15)return;
             const double dot=delta.dot(forward)/range;
-            if(dot<(talk?.31:.68))return;
-            const double score=range+(1.-dot)*(talk?1.45:1.);
+            if(dot<.31)return;
+            const double score=range+(1.-dot)*1.45;
             if(score>=cost || !Orbit::clearPath(d,origin,origin+delta))return;
             best=who;
             cost=score;
         };
         for(int i=0;i<d.peopleCount();i++){
             const auto& p=d.people[i];
-            if(p.fall>.08 || p.down>0. || p.recoil>0.)continue;
+            if(p.fall>.08 || p.down>0.)continue;
             consider(i);
         }
         for(int i=0;i<int(d.guests.size());i++)consider(guestBase+i);
@@ -48,20 +47,14 @@ struct Encounters {
         if(occupied)d.leaveVehicle(door);
         event=occupied?Event::Protest:Event::Theft;
     }
-    void start(Drive& d,const OnFoot& foot,bool swing,bool talk){
+    void start(Drive& d,const OnFoot& foot,bool talk){
         event=Event::None;
-        if(!foot.active || !d.parked || d.demo || (!swing && !talk) || punch>=0.)return;
-        if(!swing && greet>=0.)return;
-        target=select(d,foot.pose,!swing);
+        if(!foot.active || !d.parked || d.demo || !talk || greet>=0.)return;
+        target=select(d,foot.pose);
         aim=foot.pose.yaw;
         if(target>=0){
             const XY v=location(d,target)-physics::at(foot.pose);
             aim=std::atan2(v.y,v.x);
-        }
-        if(swing){
-            punch=0.;greet=-1.;fired=false;
-            event=Event::Swing;
-            return;
         }
         if(target<0){event=Event::NoListener;return;}
         greet=0.;
@@ -75,56 +68,22 @@ struct Encounters {
         d.greetedGuest=guest?target-guestBase:-1;
         if(!guest && !upset)d.people[target].conversation=2.45;
     }
-    // Trigger on crossing the contact pose once, including on a slow
-    // frame. A passerby can leave reach during wind-up. Never transfer
-    // a committed swing to another person who steps into the picture.
-    void advance(Drive& d,const OnFoot& foot,double elapsed){
-        if(!foot.active || !d.parked || d.demo){*this={};return;}
-        if(greet>=0.){
-            greet+=elapsed/greetDuration;
-            if(greet>=1.)greet=-1.;
-        }
-        if(punch<0.)return;
-        punch+=elapsed/punchDuration;
-        if(!fired && punch>=.40){
-            fired=true;
-            Pose look=foot.pose;look.yaw=aim;
-            if(target>=0 && select(d,look,false)==target){
-                const XY point=location(d,target),offset=point-physics::at(look);
-                if(offset.dot(physics::heading(look))>.86*offset.magnitude()){
-                    ++contacts;
-                    event=Event::Hit;
-                    d.disturbance(point,target>=guestBase?target-guestBase:-1);
-                    if(target<guestBase){
-                        auto& p=d.people[target];
-                        p.focus=physics::at(look);
-                        p.watch=2.;p.alarm=1.;p.recoil=.34;p.conversation=0.;
-                        p.evade=offset*(1./offset.magnitude());
-                        p.velocity=p.evade*1.9;
-                        p.dodge=.23;
-                        if(p.shaken>2.){p.down=.84;p.lastBody=-1;}
-                        p.shaken=4.;
-                    }
-                }
-            }
-        }
-        if(punch>=1.)punch=-1.;
-    }
-    // Integrate motion and strikes on the same 60 Hz clock as the crowd.
+    // Integrate motion and the greeting on the same 60 Hz clock as the crowd.
     // Do not quantize the camera drag or discard taps between steps.
-    void tick(Drive& d,OnFoot& foot,Clock& timer,FootInput input,bool swing,bool talk,double seconds){
+    void tick(Drive& d,OnFoot& foot,Clock& timer,FootInput input,bool talk,double seconds){
         foot.update(d,{0.,0.,input.yawDelta,input.pitchDelta},0.);
         input.yawDelta=input.pitchDelta=0.;
-        start(d,foot,swing,talk);
+        start(d,foot,talk);
         timer.pending+=limit(seconds,0.,.25);
         bool heel=false;
         while(timer.pending+1.e-10>=step){
-            auto move=input;
-            if(punch>=0.){move.sprint=false;move.forward*=.35;move.right*=.35;}
             d.update({});
-            foot.update(d,move,step);
+            foot.update(d,input,step);
             heel|=foot.stepped;
-            advance(d,foot,step);
+            if(greet>=0.){
+                greet+=step/greetDuration;
+                if(greet>=1.)greet=-1.;
+            }
             timer.pending-=step;
         }
         foot.stepped=heel;

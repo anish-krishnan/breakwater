@@ -18,6 +18,8 @@ parser.add_argument('--seafront', action='store_true', help='Compare wet streets
 parser.add_argument('--waterfront', action='store_true', help='Compare the new waterfront against the previous capture')
 parser.add_argument('--golden', action='store_true', help='Residents, furnished rooms and coastal lighting')
 parser.add_argument('--orbit', action='store_true', help='Show the playable camera and compare the waterfront')
+parser.add_argument('--district', action='store_true', help='Compare shipyard, cast, vehicles and light on the expanded circuit')
+parser.add_argument('--full', action='store_true', help='Compare all 23 reference cameras including the interiors')
 parser.add_argument('--compact', action='store_true', help='Use high quality JPEG previews via macOS sips')
 args = parser.parse_args()
 shots = [(12, 'Market & bridge'), (14, 'Harbor'), (5, 'Street portrait')]
@@ -55,6 +57,20 @@ if args.waterfront:
     shots=[(17,'Coupe'),(3,'Promenade'),(12,'Market'),(14,'Bay'),(1,'Boulevard'),
            (-5,'Inside Azure'),(-4,'Reception'),(-2,'Suite'),(-3,'Café'),(-1,'Façade'),
            (6,'Eyes'),(5,'Skin'),(7,'Rim light'),(10,'Beard'),(9,'Wavy hair'),(8,'Beanie')]
+
+if args.district:
+    args.golden=True
+    shots=[(11,'Boat repair'),(18,'Salt Market'),(12,'Promenade'),(17,'Coupe'),
+           (9,'Driver'),(10,'Eyes'),(7,'Hair'),(14,'Bay'),(15,'Ferry terminal'),
+           (16,'Dock road'),(-5,'Azure lobby'),(-3,'Café')]
+
+if args.full:
+    args.golden = args.district = True
+    shots = [(1, 'Boulevard'), (12, 'Promenade'), (18, 'Salt Market'), (13, 'Ferry bend'),
+             (11, 'Boat repair'), (14, 'Bay'), (15, 'Terminal'), (16, 'Dock road'),
+             (2, 'Traffic'), (3, 'Asphalt'), (4, 'Quayside'), (17, 'Coupe')]
+    shots += [(n, f'Resident {n-4}') for n in range(5, 11)]
+    shots += [(-1, 'Façade'), (-5, 'Lobby'), (-4, 'Reception'), (-2, 'Suite'), (-3, 'Café')]
 
 def preview(path):
     if not args.compact:
@@ -96,7 +112,7 @@ for i, (num, label) in enumerate(shots):
     html += f'<div class="{frame}"' + (' hidden' if i else '') + '>'
     sizes = []
     for folder,kind in ((args.after,'new'), (args.before,'old')):
-        if num < 0 and kind == 'old' and not (args.waterfront and num!=-5):
+        if num < 0 and kind == 'old' and not args.district and not (args.waterfront and num!=-5):
             break
         path = folder / (f'Walk-{-num:03}.png' if num < 0 else f'Chase-{num}.png')
         if args.golden and num<0:
@@ -151,5 +167,9 @@ if args.seafront:
 if args.waterfront:
     html=html.replace('Replay comparison','Waterfront comparison').replace('MAC PLAYBACK','MAC PLAYBACK &nbsp; / &nbsp; WATERFRONT')
     html=html.replace('New interior view from the Unreal viewport. Select a portrait or a street scene for the comparison slider.', 'New walkable lobby. From the boulevard, enter Azure under the LOBBY sign and follow the passage to reception.')
+if args.district:
+    html=html.replace('Replay comparison','Waterfront • Before and after')
+    html=html.replace('Moving traffic, people and foliage can differ between frames.',
+                      'Camera positions are matched by shot. The timing of moving cars, people and foliage varies.')
 args.output.write_text(html)
 print(args.output, args.output.stat().st_size)

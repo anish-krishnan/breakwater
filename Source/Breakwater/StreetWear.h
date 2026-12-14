@@ -80,6 +80,41 @@ struct Street {
         }
     }
 
+    // A corner has spalled off one of the concrete pours. Start in the
+    // transverse joint and trace a hairline out of the broken shoulder.
+    // The stained aggregate, fracture and bright rim meet edge to edge.
+    void brokenCorner(int panel,int sign){
+        const double s=length*panel/240.+.008;
+        const auto curb=route(s,sign*6.24);
+        if(std::abs(curb.x-62.)<3.2 && curb.y>-10.)return;
+        if(sign>0 && (approach(route(s-1.,7.)) || approach(route(s+1.,7.))))return;
+        const double side=random()>.5?1.:-1.;
+        const double reach=.52+.56*random(),drift=.17+.49*random();
+        const double chips=.08+.119*random();
+        const RGB stain=finish(0x938d7e,151),shadow=finish(0x514a42,122);
+        const RGB lip=finish(0xb8aa94,194);
+        V previous[5]{};
+        for(int i=0;i<=6;i++){
+            const double t=i/6.;
+            double along=s+side*(drift*t+(i?.085*(random()-.5):0.));
+            const double d=sign*(6.251+reach*t);
+            const double width=.002+(.022+.018*random())*(1.-t)*(1.-t);
+            const double scale=chips*(1.-t)*(1.-t)*(1.-t);
+            const double left=width+.004+scale*(.29+.64*random());
+            const double right=width+.005+scale*(.5+.7*random());
+            // Stay below the leaf litter and above the poured slab.
+            V row[]={point(along-left,d,.1213),point(along-width,d,.1217),
+                     point(along,d,.1211),point(along+width,d,.1215),point(along+right,d,.1213)};
+            if(i)for(int j=0;j<4;j++){
+                V a=previous[j],b=previous[j+1],c=row[j+1],e=row[j];
+                if(sign<0)std::swap(b,e);
+                RGB tone=j==0?stain:j==1?shadow:j==2?finish(0x756b5b,157):lip;
+                solid.quad(a,b,c,e,tone);
+            }
+            std::copy(row,row+5,previous);
+        }
+    }
+
     void lid(double x,double y,double yaw){
         // Concentric cross section of a heavy casting, from the recessed
         // face through a worn lip and pick groove into the asphalt collar.
@@ -207,5 +242,11 @@ inline void streetWear(Mesh& repairs,Mesh& castings){
     }
     for(double s:{1.4,15.,20.3,36.6,54.9,59.1,73.3,89.1,95.5,128.,142.,172.8})
         w.drift(s,1,21);
+    for(int sign:{-1,1}){
+        for(int panel=sign>0?2:4;panel<70;panel+=4+int(w.random()*3.))
+            w.brokenCorner(panel,sign);
+        for(int panel=sign>0?76:81;panel<240;panel+=16+int(w.random()*9.))
+            w.brokenCorner(panel,sign);
+    }
 }
 }

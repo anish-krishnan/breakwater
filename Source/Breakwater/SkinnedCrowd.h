@@ -8,7 +8,8 @@
 #include "Reactions.h"
 #include "BindPose.h"
 #include "Complexion.h"
-#include "Eyelids.h"
+#include "FacialDetail.h"
+#include "Portrait.h"
 #include "LightProbes.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PlayerGait.h"
@@ -90,24 +91,43 @@ private:
         TArray<FControl> Controls;
         FVector3f EyeCenter{};
         TUniquePtr<bw::face::Eyes> Optics;
+        bw::face::FacialDetail Detail;
+        int32 Roots=0;
 
         void FitFace(int32 MeshIndex){
+            Roots=Vertices.Num();
             std::vector<bw::V> Points;
-            Points.reserve(Vertices.Num()+1800);
+            Points.reserve(Vertices.Num()+(MeshIndex==3?5000:1800));
             for(const auto& V:Vertices)Points.emplace_back(V.Position.X,V.Position.Y,V.Position.Z);
             std::vector<int> Faces(Indices.GetData(),Indices.GetData()+Indices.Num());
-            bw::face::refine(MeshIndex,Points,Faces,[this](int A,int B){
+            bw::face::tessellate(Points,Faces,[MeshIndex](bw::V P){
+                return bw::face::portraitSpacing(P,MeshIndex);
+            },[&](int A,int B,bw::V P){
                 // The entire region is bound rigidly to the upper spine.
                 const auto& L=Vertices[A];
                 const auto& R=Vertices[B];
                 FVertex Mid=L;
-                Mid.Position=(L.Position+R.Position)*.5f;
+                if(MeshIndex==3){
+                    P=bw::face::rounded(Points[A],Points[B],
+                        {L.Normal.X,L.Normal.Y,L.Normal.Z},{R.Normal.X,R.Normal.Y,R.Normal.Z});
+                }
+                Mid.Position=FVector3f(P.x,P.y,P.z);
                 Mid.Normal=(L.Normal+R.Normal).GetSafeNormal();
                 Mid.UV=(L.UV+R.UV)*.5f;
                 Vertices.Add(Mid);
+                return P;
             });
+            if(MeshIndex==3){
+                for(int32 i=0;i<Vertices.Num();++i){
+                    auto& V=Vertices[i];
+                    bw::V N(V.Normal.X,V.Normal.Y,V.Normal.Z);
+                    bw::face::sculpt(Points[i],N);
+                    V.Position=FVector3f(Points[i].x,Points[i].y,Points[i].z);
+                    V.Normal=FVector3f(N.x,N.y,N.z);
+                }
+            }
             Optics=MakeUnique<bw::face::Eyes>();
-            if(!Optics->fit(MeshIndex,Points,Faces))Optics.Reset();
+            if(!Optics->fit(MeshIndex,Points,Faces) || !Detail.fit(MeshIndex,Points,Faces))Optics.Reset();
             Indices.Reset();
             Indices.Append(Faces.data(),int32(Faces.size()));
             for(int32 i=0;i<Vertices.Num();i++){
@@ -123,7 +143,7 @@ private:
                 const auto Finish=bw::face::finish(P,MeshIndex);
                 Features.Emplace(Eye,Finish.hair);
                 Fibres.Emplace(Finish.u,Finish.v);
-                if(Shape.iris || Shape.lid || Shape.brow || Shape.lip)
+                if(Shape.iris || Shape.lid || Shape.brow || Shape.lip || Shape.cheek || Shape.jaw)
                     Controls.Add(FControl{i,Shape});
             }
             const auto& F=bw::face::cast[MeshIndex];
@@ -236,8 +256,7 @@ private:
         void AddFlyaways(int32 MeshIndex){
             // Add after the occlusion and tangent passes. The fine ribbons
             // must not cast dark pinholes onto the underlying hair.
-            const int32 Count=Vertices.Num();
-            for(int32 i=0;i<Count;++i){
+            for(int32 i=0;i<Roots;++i){
                 FVertex Root=Vertices[i];
                 const auto P=Root.Position,N=Root.Normal;
                 bw::face::Lock Wisp;
@@ -327,9 +346,9 @@ private:
     TWeakObjectPtr<UMaterialInstanceDynamic> Skin,Cornea;
     FLinearColor LastLight=FLinearColor::White;
 
-    // One extra opaque section for the near cast. Both eyes share the same
-    // draw and follow the exact head transform, including camera compensation.
-    static void UpdateEyes(UProceduralMeshComponent* Part,const bw::face::Eyes& Eyes,
+    // Lash, lid, cornea and mouth detail share a single section and follow
+    // the same head transform, including camera compensation.
+    static void UpdateFacialDetail(UProceduralMeshComponent* Part,const FBindMesh& Source,
                            const bw::face::Motion& Motion,const FQuat4f& Rotation,
                            const FVector3f& Origin,bool Create){
         struct FEyeBuffer {
@@ -338,14 +357,14 @@ private:
             TArray<FColor> Color;
             TArray<FProcMeshTangent> Tangent;
             FEyeBuffer(){
-                constexpr int32 Count=bw::face::Eyes::count;
+                constexpr int32 Count=bw::face::FacialDetail::count;
                 P.SetNum(Count);N.SetNum(Count);UV.SetNum(Count);
                 Color.SetNum(Count);Tangent.SetNum(Count);
             }
         };
         check(IsInGameThread());
         static FEyeBuffer Buffer;
-        Eyes.pose(Motion,[&](int i,const bw::face::Eyes::Sample& V){
+        Source.Detail.pose(*Source.Optics,Motion,[&](int i,const bw::face::Eyes::Sample& V){
             const auto N=Rotation.RotateVector(Vec(V.normal));
             const auto Axis=Rotation.RotateVector(FVector3f(0,1,0));
             Buffer.P[i]=FVector(Rotation.RotateVector(Vec(V.position))+Origin)*100.;
@@ -355,18 +374,19 @@ private:
             Buffer.Color[i]=FLinearColor(V.color.x,V.color.y,V.color.z,float(V.wet)).ToFColor(false);
         });
         if(Create){
-            const auto Triangles=bw::face::Eyes::indices();
+            const auto Triangles=bw::face::FacialDetail::indices();
             TArray<int32> Index;
             Index.Append(Triangles.data(),int32(Triangles.size()));
             Part->CreateMeshSection(1,Buffer.P,Index,Buffer.N,Buffer.UV,Buffer.Color,Buffer.Tangent,false);
         }else Part->UpdateMeshSection(1,Buffer.P,Buffer.N,Buffer.UV,Buffer.Color,Buffer.Tangent);
     }
     FVector StrideCm=FVector::ZeroVector;
-    bool bDriver=false;
+    bool bDriver=false,bLooseHair=false;
+    bw::face::HairMotion Hair;
     double Facing=0.;
     bw::Pose Anchor{};
     bw::Witness Attention;
-    double Recoil=0.,Nod=0.;
+    double Nod=0.;
     struct FBuffers { TArray<FVector> Positions,Normals; TArray<FProcMeshTangent> Tangents; };
     // CreateMeshSection and UpdateMeshSection synchronously copy inputs. A single
     // staging pair on the game thread avoids two extra arrays on every customer.
@@ -388,6 +408,7 @@ public:
         bDriver=bPlayer;
         static TWeakPtr<FBindMesh> Cache[12];
         const bool Detailed=bDriver || (Outfit>=1 && Outfit<=7);
+        bLooseHair=Detailed && (MeshIndex==0 || MeshIndex==3);
         const int Slot=MeshIndex+(Detailed?6:0);
         auto Source=Cache[Slot].Pin();
         if(!Source){
@@ -446,15 +467,15 @@ public:
         Skin=Part->CreateDynamicMaterialInstance(0,Material);
         Part->CreateMeshSection(0,Positions,Source->Indices,Normals,UV,Source->Surface,Source->Features,Source->Fibres,Colors,Tangents,false);
         if(Source->Optics){
-            if(auto* Lens=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/Crowd/M_Ocular.M_Ocular"))){
+            if(auto* Lens=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/Crowd/M_Cornea.M_Cornea"))){
                 Cornea=Part->CreateDynamicMaterialInstance(1,Lens);
-                if(Cornea.IsValid())UpdateEyes(Part,*Source->Optics,{},FQuat4f::Identity,FVector3f::ZeroVector,true);
+                if(Cornea.IsValid())UpdateFacialDetail(Part,*Source,{},FQuat4f::Identity,FVector3f::ZeroVector,true);
             }
         }
         Part->RegisterComponent();
         return true;
     }
-    void Pose(const bw::Gait& G,double Time,int Style,bool Close){
+    void Pose(const bw::Gait& G,double Time,int Style,bool Close,const FVector& Camera=FVector::ZeroVector){
         auto* Part=Component.Get();
         if(!Part) return;
         auto& [Positions,Normals,Tangents]=Scratch(Bind->Vertices.Num());
@@ -479,23 +500,42 @@ public:
                             7.*bw::presence::glance(Phase+4.1,15.5+.77*(Style%4),.25))*(Style%2?1.:-1.);
         const double Future=bw::stroll(Style,Time+.115).yaw;
         const double Lead=bw::limit(std::remainder(Future-G.root.yaw,2.*bw::pi)*bw::life::degrees,-15.,15.);
-        const double Gesture=bDriver?FMath::Max(G.handCurl,G.palmTurn):0.;
+        const double Gesture=bDriver?G.palmTurn:0.;
         const double Yaw=bDriver?G.lookYaw+.42*Look*(1.-Gesture):(G.bones[0].yaw*.86+Lead+Look*(1.-std::abs(Lead)/15.))*(1.-G.attention)+G.lookYaw;
         const double Pitch=1.45*std::sin(Phase*.89)-2.1*bw::presence::glance(Phase+1.1,8.58,.28)+G.lookPitch;
-        const FQuat4f Head=FRotator3f(float(Pitch),float(Yaw),float(-G.bones[11].roll*.6)).Quaternion();
+        FQuat4f Head=FRotator3f(float(Pitch),float(Yaw),float(-G.bones[11].roll*.6)).Quaternion();
+        bw::face::Motion Expression{};
+        if(!Bind->Controls.IsEmpty()){
+            Expression=bw::face::sample(Time,Style,G.attention);
+            const double Voice=bDriver?G.palmTurn:G.speaking;
+            const double Alarm=FMath::Max(0.,G.attention-G.socialSmile*2.-Voice);
+            Expression.jaw=bw::face::articulation(Time,Style,Voice,Alarm);
+            Expression.smile+=G.socialSmile*(1.-Expression.smile);
+            if(bDriver)Expression.smile+=G.palmTurn*(1.15-Expression.smile);
+        }
         // Procedural mesh sections have rigid motion vectors. In a close-up,
         // anchor those vectors at the eyes. Subtract exactly the same delta
         // in local space to leave world-space skinning unchanged.
         if(Close && !Bind->Controls.IsEmpty()){
             const auto Eyes=Bind->EyeCenter;
+            if(!Camera.IsZero()){
+                const auto Local=FRotator(0.,G.root.yaw*bw::life::degrees,0.).UnrotateVector(
+                    Camera*.01-FVector(G.root.x,G.root.y,G.ground));
+                const auto ToCamera=Head.UnrotateVector(FVector3f(Local)-Neck)+Neck-Torso.Origin-Torso.Rotate(Eyes);
+                const auto Fix=bw::face::notice(Expression,{ToCamera|Torso.X,ToCamera|Torso.Y,ToCamera|Torso.Z},
+                                                Time,Style,G.attention);
+                Head=FRotator3f(float(Pitch+Fix.pitch),float(Yaw+Fix.yaw),float(-G.bones[11].roll*.6)).Quaternion();
+            }
             Offset=Neck+Head.RotateVector(Torso.Rotate(Eyes)+Torso.Origin-Neck)-Eyes;
         }
         StrideCm=FVector(Offset)*100.;
-        // Secondary motion for the driver's loose hair. Pin at the crown
+        // Secondary motion for loose hair. Pin at the crown
         // and let the tips lag the shoulders. Low-frequency wind is shared
         // by both sides, while the arm swing affects opposite sides.
-        const float Wind=bDriver?float(.0037*std::sin(Time*3.9)+.0018*std::sin(Time*7.17)):0.f;
-        const float Swing=bDriver?float(G.bones[0].yaw*.00122):0.f;
+        const double Gust=.0045*std::sin(Phase*3.9)+.0021*std::sin(Phase*7.17);
+        const float Wind=bLooseHair?float(Hair.update(Time,G.root.yaw+
+            (G.bones[11].yaw+G.bones[0].yaw+.54*Yaw)/bw::life::degrees,Gust)):0.f;
+        const float Swing=bLooseHair?float(G.bones[0].yaw*.00122):0.f;
         const float SleeveLift=Gesture>0.?float(.123*bw::life::smooth(G.bones[4].pitch/83.)):0.f;
         const FVertex* Rest=Bind->Vertices.GetData();
         for(int32 i=0;i<Positions.Num();++i){
@@ -504,7 +544,7 @@ public:
             FVector3f P(0.f),N(0.f),T(0.f);
             FVector3f Point=V.Position,Normal=V.Normal,U=Frame.U;
             if(Gesture>0. && V.Bones[0]==8 && V.Position.Z<1.046f){
-                const auto HandPose=bw::PlayerGait::hand({Point.X,Point.Y,Point.Z},G.handCurl,G.palmTurn);
+                const auto HandPose=bw::PlayerGait::hand({Point.X,Point.Y,Point.Z},G.palmTurn);
                 const auto& R=HandPose.rotation;
                 Point=Vec(HandPose.point);
                 Normal=Vec(R.apply({Normal.X,Normal.Y,Normal.Z}));
@@ -537,15 +577,19 @@ public:
                 N=FMath::Lerp(N,Head.RotateVector(N),Blend);
                 T=FMath::Lerp(T,Head.RotateVector(T),Blend);
             }
-            if(bDriver && V.Position.Z>1.245f && V.Position.Z<1.66f){
+            if(bLooseHair && V.Position.Z>1.245f && V.Position.Z<1.66f){
                 const FVector3f& Q=V.Position;
                 const float Loose=FMath::SmoothStep(1.245f,1.378f,Q.Z)*
                     (1.f-FMath::SmoothStep(1.44f,1.66f,Q.Z));
                 const float Flank=FMath::Clamp(Q.Y*12.f,-1.f,1.f);
                 const float Fall=Loose*FMath::SmoothStep(.056f,.105f,FMath::Abs(Q.Y))*
                     (1.f-FMath::SmoothStep(.145f,.196f,FMath::Abs(Q.Y)));
-                P.Y+=Fall*(Wind-Swing);
+                const float Shift=Fall*(Wind-Swing);
+                P.Y+=Shift;
                 P.X+=Fall*Flank*Swing*.51f;
+                // Tilt the shading frame with the slope of the loose lock.
+                N.Z+=Shift*N.Y*4.6f;
+                T.Y-=Shift*T.Z*4.6f;
             }
             Positions[i]=FVector(P-Offset)*100.;
             N.Normalize();
@@ -553,16 +597,13 @@ public:
             Tangents[i]=FProcMeshTangent(FVector((T-N*(T|N)).GetSafeNormal()),Frame.Flip);
         }
         if(!Bind->Controls.IsEmpty()){
-            auto Expression=bw::face::sample(Time,Style,G.attention);
-            Expression.smile+=G.socialSmile*(1.-Expression.smile);
             if(Cornea.IsValid() && Bind->Optics){
                 const FQuat4f Body=FRotationMatrix44f::MakeFromXY(Torso.X,Torso.Y).ToQuat();
-                UpdateEyes(Part,*Bind->Optics,Expression,Head*Body,
+                UpdateFacialDetail(Part,*Bind,Expression,Head*Body,
                     Neck+Head.RotateVector(Torso.Origin-Neck)-Offset,false);
                 // The closed scan stays behind the separate animated lids.
                 Expression.blink=Expression.glance=0.;
             }
-            if(bDriver)Expression.smile+=G.palmTurn*(1.15-Expression.smile);
             for(const auto& Control:Bind->Controls){
                 const auto Delta=Vec(Control.Shape.offset(Expression));
                 Positions[Control.Index]+=FVector(Head.RotateVector(Torso.Rotate(Delta)))*100.;
@@ -573,10 +614,9 @@ public:
     }
     bool Observe(const bw::Drive& Drive,int Style){
         Attention.observe(Drive,Anchor,Style,Facing);
-        const double Before=Recoil+Nod;
-        Recoil=Style-16==Drive.struckGuest?bw::life::smooth(1.-(Drive.time-Drive.incidentTime)/.48):0.;
+        const double Before=Nod;
         Nod=Style-16==Drive.greetedGuest?std::sin(bw::pi*bw::life::smooth((Drive.time-Drive.greetingTime)/.64)):0.;
-        return Attention.turning || Before>.001 || Recoil+Nod>.001;
+        return Attention.turning || Before>.001 || Nod>.001;
     }
     void Idle(double Time,int Style){
         auto* Part=Component.Get();
@@ -590,9 +630,7 @@ public:
             Posture.torso=bw::life::yaw(.38*Turn)*bw::life::pitch(-.08*Alarm)*Posture.torso;
             Posture.hips=Posture.hips+bw::V(-.025,0,-.028)*Alarm;
         }
-        Posture.head=bw::life::pitch(.19*Recoil-.16*Nod)*Posture.head;
-        Posture.torso=bw::life::pitch(.23*Recoil)*Posture.torso;
-        Posture.hips=Posture.hips+bw::V(-.086,0,-.057)*Recoil;
+        Posture.head=bw::life::pitch(-.16*Nod)*Posture.head;
         // Deform from rest each time. The feet stay fixed through the ankle,
         // and the face moves rigidly above the soft neck transition.
         const bw::V Neck(.005,0,1.49),Spine(0,0,1.045);
@@ -641,6 +679,9 @@ public:
             Part->SetWorldLocationAndRotation(FVector(P.x*100,P.y*100,Z*100)+FacingRotation.RotateVector(StrideCm),FacingRotation);
             if(Scale!=1.)Part->SetWorldScale3D(FVector(Scale));
         }
+    }
+    void Seat(const FTransform& Mount){
+        if(auto* Part=Component.Get())Part->SetWorldTransform(FTransform(FQuat::Identity,StrideCm)*Mount);
     }
     void Show(bool ShowIt){
         if(auto* Part=Component.Get(); Part && Part->IsVisible()!=ShowIt) Part->SetVisibility(ShowIt);

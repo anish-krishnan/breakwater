@@ -7,6 +7,18 @@ import unreal
 # Keep a readable rest mesh for localized deformation in cooked builds.
 for key in ("SM_SportsCar", "SM_SportsCar_Glass"):
     mesh = unreal.EditorAssetLibrary.load_asset("/Game/Vehicles/SportsCar/" + key)
+    if mesh and key == "SM_SportsCar":
+        # The fallback mesh decimates the four window UV islands. Keep the
+        # original LOD for the panel and glazing split on both renderers.
+        subsystem = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+        settings = subsystem.get_nanite_settings(mesh)
+        if settings.get_editor_property("enabled"):
+            settings.set_editor_property("enabled", False)
+            subsystem.set_nanite_settings(mesh, settings, True)
+            if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
+                unreal.log_error("Unable to preserve the coupe's full window geometry")
+            else:
+                unreal.log("Breakwater rebuilt coupe with original window geometry")
     if mesh and not mesh.get_editor_property("allow_cpu_access"):
         mesh.set_editor_property("allow_cpu_access", True)
         if not unreal.EditorAssetLibrary.save_loaded_asset(mesh):
@@ -50,6 +62,15 @@ def start_viewport_test():
         single = selected.partition("-")[0] in {str(n) for n in range(19, 25)}
         last = marker.with_name("LastTake.txt" if single else "Motion-24-240.png")
     previous = last.stat().st_mtime_ns if last.exists() else None
+    # A cold shader cache or concurrent cook can slow the viewport considerably.
+    # Reset the stills watchdog only for a new frame in the expected sequence.
+    pending = []
+    if bounded and capture and not recording:
+        for prefix, count in (("Chase", 24 if last.name == "Chase-24.png" else 18), ("Room", 5)):
+            for i in range(1, count + 1):
+                frame = marker.with_name(f"{prefix}-{i}.png")
+                pending.append((frame, frame.stat().st_mtime_ns if frame.exists() else None))
+        pending.reverse()
 
     def begin_play(delta):
         nonlocal elapsed
@@ -65,11 +86,12 @@ def start_viewport_test():
                 # Only stop the PIE session we requested. Leave the editor open
                 # and never save or discard editor changes on behalf of the user.
                 start = time.monotonic()
+                progress = start
                 completed = None
                 running = False
 
                 def finish_capture(_delta):
-                    nonlocal completed, running
+                    nonlocal completed, running, progress
                     now = time.monotonic()
                     if not level.is_in_play_in_editor():
                         if running or now - start > 45:
@@ -87,7 +109,14 @@ def start_viewport_test():
                     running = True
                     if completed is None and last.is_file() and last.stat().st_mtime_ns != previous:
                         completed = now
-                    if (completed is not None and now - completed >= 12) or now - start >= (360 if recording else 180):
+                    while pending and completed is None:
+                        frame, stamp = pending[-1]
+                        if not frame.is_file() or frame.stat().st_mtime_ns == stamp:
+                            break
+                        pending.pop()
+                        progress = now
+                    timed_out = now - progress >= (360 if recording else 180) or now - start >= 600
+                    if (completed is not None and now - completed >= 12) or (completed is None and timed_out):
                         unreal.unregister_slate_post_tick_callback(watcher)
                         unreal.log("Breakwater: ending capture" if completed else "Breakwater: capture timed out")
                         level.editor_request_end_play()

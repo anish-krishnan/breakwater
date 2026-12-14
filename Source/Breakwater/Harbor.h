@@ -12,6 +12,8 @@
 #include "PlayerGait.h"
 #include "LightProbes.h"
 #include "PhoneQuality.h"
+#include "CameraLight.h"
+#include "Optics.h"
 #include "Harbor.generated.h"
 
 class UProceduralMeshComponent;
@@ -40,12 +42,22 @@ public:
     int Portrait=-1;
     FString FootHint;
     bool ExitAvailable=false, EnterAvailable=false, StealAvailable=false;
-    bool PunchAvailable=false, TalkAvailable=false;
+    bool TalkAvailable=false;
     bw::Encounters Actions;
     bool ReviewTouchHUD=false;
+    bool Testing()const{return BenchmarkSeconds>0;}
+    int SecondsLeft()const{return FMath::Max(0,BenchmarkSeconds-int(Stats.elapsed));}
+    FString RunSummary;
 private:
     bw::LightProbes Probes;
+    bw::CameraLight Meter;
+    bw::SolarVisibility SunMap;
+    bw::Optics CameraOptics;
+    TSharedPtr<class FBWReplayViews,ESPMode::ThreadSafe> ReplayViews;
+    class UMaterialInstanceDynamic* WetStreet=nullptr;
     void ApplyQuality();
+    void StartLog();
+    bool TouchBenchmark=false;
     bw::Clock Timer;
     bool TVInput=false;
     bw::PlayerGait DriverMotion;
@@ -56,8 +68,9 @@ private:
     float HintTime=0.f;
     TSharedPtr<struct FBWPerson> People[bw::Drive::maxPeople],DriverBody;
     AActor* DistrictActor=nullptr;
-    TSharedPtr<struct FBWBody> Panels[7];
-    TSharedPtr<struct FBWTraffic> Fleet[6];
+    TSharedPtr<struct FBWBody> CoupeBody;
+    TSharedPtr<struct FBWCockpit> Cockpit;
+    TSharedPtr<struct FBWTraffic> Fleet[bw::Drive::trafficCount];
     TSharedPtr<struct FBWFootprints> Footprints;
     TArray<TSharedPtr<struct FBWPerson>> Guests;
     TArray<FVector> Places;
@@ -65,15 +78,15 @@ private:
     int FrameCount=0;
     UCameraComponent* Follow=nullptr;
     class UPointLightComponent* StreetBounce=nullptr;
-    USceneComponent* Actors[7]={};
-    class UStaticMeshComponent *Wheels[7][4]={};
+    USceneComponent* Actors[bw::Drive::vehicleCount]={};
+    class UStaticMeshComponent *Wheels[bw::Drive::vehicleCount][4]={};
     class UMaterialInstanceDynamic* Paint=nullptr;
     bool Braking=false;
     UProceduralMeshComponent *Rotor=nullptr, *Pods[24]={};
     class UAudioComponent* MotorAudio=nullptr;
     bw::MotorState Synth;
     double ChaseYaw=0, Lean=0, Dive=0;
-    class USceneComponent* Suspension[7]={};
+    class USceneComponent* Suspension[bw::Drive::vehicleCount]={};
     TSharedPtr<struct FBWRoadEffects> Effects;
     TSharedPtr<struct FBWWater> Water;
 #if WITH_EDITOR
@@ -83,7 +96,7 @@ private:
     int32 ScenarioFrame=0;
     int32 LastScene=0, SingleScene=0, LastRequested=0;
 #endif
-    bw::Timing Window;
+    bw::Timing Window,GpuWindow;
     double LastFrame=0;
     int32 BenchmarkSeconds=0;
     FString LogFile;

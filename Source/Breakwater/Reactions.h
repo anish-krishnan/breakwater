@@ -75,7 +75,7 @@ inline double pulse(double t,double start,double in,double out,double end){
 inline void companions(Gait& g,const Drive& d,int i){
     const auto& p=d.people[i];
     const int partner=Drive::companion(i);
-    if(!d.crowdEnabled || partner<0)return;
+    if(!d.crowdEnabled || partner<0 || partner>=d.peopleCount())return;
     const auto& other=d.people[partner];
     auto available=[](const Drive::Pedestrian& walker){
         return 1.-smooth(std::max({walker.brace*2.,walker.attention,walker.standing,walker.fall}));
@@ -88,8 +88,9 @@ inline void companions(Gait& g,const Drive& d,int i){
     // Both walkers use the same clock and take turns. A listener answers
     // with two small nods before becoming the next speaker.
     const int leader=std::min(i,partner);
-    const double period=leader==4?9.3:11.2;
-    const double t=std::fmod(d.time+(leader==4?.54:3.42)+(i>partner?period*.5:0.),period);
+    const double period=leader==4?9.3:leader==5?11.2:8.9+.37*(leader%9);
+    const double phase=leader==4?.54:leader==5?3.42:leader*2.399963;
+    const double t=std::fmod(d.time+phase+(i>partner?period*.5:0.),period);
     const double speaking=engaged*pulse(t,.08,.52,1.52,2.18);
     const double listen=t-period*.5;
     const double listening=engaged*pulse(listen,.29,.74,1.93,2.64);
@@ -99,6 +100,7 @@ inline void companions(Gait& g,const Drive& d,int i){
     g.lookYaw+=sign*(34.*speaking+42.*listening);
     g.bones[11].yaw+=sign*9.*glance;
     g.lookPitch-=listening*(8.*pulse(listen,.72,.91,.93,1.16)+4.*pulse(listen,1.19,1.33,1.37,1.58));
+    g.speaking=speaking;
     g.socialSmile=.38*speaking+.78*listening;
     const double beat=std::sin(7.9*t+.34*i);
     reply(g,i,sign,speaking*(.78+.13*beat),beat);
@@ -112,21 +114,51 @@ inline void socialize(Gait& g,const Drive& d,int i){
         const double t=2.45-p.conversation;
         const double free=p.standing*(1.-smooth(p.brace*2.))*(1.-p.fall);
         const double response=free*pulse(t,.23,.64,.99,1.47);
-        reply(g,i>=16?i-14:i,i%2?1.:-1.,response,std::sin((t-.56)*9.2));
+        reply(g,Drive::personStyle(i),i%2?1.:-1.,response,std::sin((t-.56)*9.2));
+        g.speaking=std::max(g.speaking,response);
         g.socialSmile=std::max(g.socialSmile,free*pulse(t,.08,.53,1.45,2.35));
         g.lookPitch+=3.*free*pulse(t,.49,.72,.85,1.16);
     }
 }
+
+// The counter separates the two people by 2.37 m. Both look up from
+// the till to acknowledge one another before the server answers. The
+// lower body stays on the foot targets of the approach and departure.
+inline Gait serve(int i,double time){
+    const auto visit=Drive::counterVisit(i,time);
+    Drive::Pedestrian p;
+    p.pose=visit.pose;
+    p.standing=p.attention=visit.standing;
+    Gait g=gait(i,visit.strideTime,&p,.115);
+    const bool server=i%2;
+    const double t=visit.phase;
+    const double order=pulse(t,.12,.48,1.13,1.67);
+    const double answer=pulse(t,1.43,1.89,2.81,3.59);
+    const double speak=server?answer:order,listen=server?order:answer;
+    const double nod=server?pulse(t,.86,1.13,1.21,1.49):pulse(t,2.61,2.83,2.95,3.27);
+    const double idle=smooth(visit.standing);
+    const double glance=idle*(1.-speak-.85*listen);
+    const double beat=std::sin(7.1*t+.77*i);
+    g.lookYaw+=5.*(speak+listen)+(server?-14.:18.)*glance;
+    g.lookPitch+=(server?-15.:10.)*glance-7.*nod;
+    g.bones[11].pitch-=idle*(1.6+.83*beat)+3.8*nod;
+    g.bones[11].roll+=idle*1.7*std::sin(time*1.83+i);
+    g.speaking=speak;
+    g.socialSmile=.47*speak+.68*listen;
+    reply(g,i,server?-1.:1.,speak,beat);
+    return g;
+}
 }
 
 inline Gait personGait(const Drive& drive,int i){
+    if(Drive::atCounter(i))return life::serve(i,drive.time);
     const auto& p=drive.people[i];
-    if(i>=16){
-        Gait result=gait(i-14,p.strideTime,&p,drive.personGround(i));
+    if(i>=Drive::walkerTotal){
+        Gait result=gait(Drive::personStyle(i),p.strideTime,&p,drive.personGround(i));
         life::socialize(result,drive,i);
         return result;
     }
-    const bool strolling=!p.active || (!p.standing && !p.conversation && !p.recoil &&
+    const bool strolling=!p.active || (!p.standing && !p.conversation &&
         p.strideTime==p.pathTime && p.brace==0 && p.attention==0 && p.fall==0 &&
         (physics::at(p.pose)-physics::at(stroll(i,p.pathTime))).magnitude()<.001);
     Gait g=strolling?gait(i,p.active?p.pathTime:drive.time):gait(i,p.strideTime,&p,drive.personGround(i));

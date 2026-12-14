@@ -31,10 +31,10 @@ struct RoadTrace {
     Strip strips[maxStrips]{};
     Particle chips[maxChips]{};
     Puff puffs[maxPuffs]{};
-    Wheel wheels[7][4]{};
+    Wheel wheels[Drive::vehicleCount][4]{};
     int tail=0,count=0,nextChip=0,nextPuff=0;
     bool changed=false;
-    double lastTime=-1,lastHit[6]={};
+    double lastTime=-1,lastHit[Drive::trafficCount]={};
     int hits=0;
     std::uint32_t seed=0x8a781c25u;
 
@@ -189,7 +189,7 @@ struct RoadTrace {
             hits=drive.hits;
             if(drive.impact>0.)impact(drive.impactPoint,drive.impactSpeed);
         }
-        for(int i=0;i<6;i++){
+        for(int i=0;i<drive.activeTraffic();i++){
             const auto& body=drive.cars[i];
             const XY offset=physics::at(body.pose)-physics::at(drive.car);
             if(offset.dot(offset)>40*40){

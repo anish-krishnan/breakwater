@@ -22,10 +22,38 @@ void validate(const Mesh& mesh){
     }
 }
 
-void model(int style){
+void model(int style,bool taxi=false,bool surf=false){
     Mesh shell,glass,lamps,seat;
     constexpr RGB tint=0x348a96;
-    commuter(style,tint,shell,glass,lamps,&seat);
+    commuter(style,tint,shell,glass,lamps,&seat,taxi,surf);
+    if(surf){
+        Mesh rack;
+        motorcoach::Coach coach{true,tint,rack,glass,lamps};
+        coach.surfRack();
+        validate(rack);
+        double height=0;
+        int straps=0;
+        for(const auto& v:rack.data){
+            assert(std::abs(v.pos.x)<1.9 && std::abs(v.pos.y)<.79 && v.pos.z>1.56);
+            height=std::max(height,double(v.pos.z));
+            if(v.rgb==0x222632)++straps;
+        }
+        assert(straps==48 && height>2. && height<2.06);
+        assert(rack.data.size()/3<240);
+        std::printf("Mounted longboard and racks: %zu triangles.\n",rack.data.size()/3);
+    }
+    if(taxi){
+        int lenses=0,checks=0;
+        for(auto v:lamps.data)if(v.pos.z>1.48){
+            assert(v.rgb==motorcoach::amber);
+            ++lenses;
+        }
+        for(auto v:shell.data)if(v.rgb==0xf6b335){
+            assert(v.pos.z>.4 && v.pos.z<.75 && std::abs(v.pos.y)>.95);
+            ++checks;
+        }
+        assert(lenses==12 && checks==192);
+    }
     const auto player=motorcoach::occupant(style==1,true);
     for(const auto* m:{&shell,&glass,&lamps,&seat})validate(*m);
     validate(player);
@@ -80,4 +108,6 @@ void model(int style){
 int main(){
     model(0);
     model(1);
+    model(0,true);
+    model(1,false,true);
 }

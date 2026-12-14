@@ -563,8 +563,9 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
                     const double side=u+k*(bayWidth*.5-.114);
                     box(side,v,1.37,.113,2.242,2.52,wood);
                     box(side-k*.081,v,1.54,.056,.645,.912,steel);
+                    // Flush inlays on the inner face of the tenant board.
                     for(int r=0;r<5;r++)
-                        box(side-k*.115,v+.05,1.75-r*.127,.018,.377-.03*(r%3),.028,bone);
+                        returnPanel(m,side-k*.115,v+.05,1.75-r*.127,.377-.03*(r%3),.028,bone);
                 }
                 if(seed!=1){
                     rect(m,u,-2.74,1.31,1.76,2.42,black);
@@ -892,8 +893,8 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
         const double r=d*.5, a=w*.5-r;
         V prev;
         for(int j=0;j<=14;j++){
-            int sideSign=j<7?1:-1;
-            double t=(j%7)*pi/6.+(j<7?0.:pi);
+            int sideSign=j<7 || j==14?1:-1;
+            double t=(j%7)*pi/6.+(sideSign>0?0.:pi);
             V cur=p(sideSign*a+r*std::sin(t),r-r*std::cos(t),z);
             if(j>0){
                 V up(0,0,h*.5);
@@ -982,6 +983,41 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
                     m.quad(end,end+lip,end+lip+nose,end+nose,0x9f907c);
                 }
             }
+            if(deco && !furnished && (j==1 || j==3) && level<3 && (seed+level)%2==0){
+                // Quarter-round fabric hoods flank the central Deco spine.
+                // The rolled edge follows the same curved ribs as the end
+                // panels, with a shallow sag between the two arms.
+                const double reach=.73+.074*(style%5),half=w*.5+.087;
+                const RGB canvas=accent|0xe0000000u;
+                const double lipZ=z+h*.5-.68;
+                auto hood=[&](int rib,int step){
+                    double t=step*pi/10.,side=(rib-2)*.5;
+                    return p(u+side*half,.151+reach*std::sin(t),
+                             lipZ+.693*std::cos(t)-.047*(1.-side*side)*std::sin(t));
+                };
+                for(int rib=0;rib<4;rib++){
+                    for(int step=0;step<5;step++){
+                        m.quad(hood(rib,step),hood(rib+1,step),
+                               hood(rib+1,step+1),hood(rib,step+1),canvas);
+                    }
+                    auto a=hood(rib,5),b=hood(rib+1,5);
+                    for(int band=0;band<3;band++){
+                        V drop(0,0,band==0?.115:band==1?.029:.036);
+                        m.quad(a,b,b-drop,a-drop,band==1?piping:canvas);
+                        a=a-drop;b=b-drop;
+                    }
+                }
+                for(int rib:{0,4}){
+                    V pivot=p(u+(rib-2)*half*.5,.151,lipZ);
+                    for(int step=0;step<5;step++){
+                        auto a=hood(rib,step),b=hood(rib,step+1);
+                        if(rib==4)std::swap(a,b);
+                        m.tri(pivot,a,b,canvas);
+                    }
+                    V a=hood(rib,5),b=V(0,0,-.038);
+                    m.quad(pivot,a,a+b,pivot+b,steel);
+                }
+            }
             if(shop && (style==3 || style==11 || style==16)){
                 // A lowered shade above a dark valance and a floor lamp silhouette.
                 rect(glow,u,.058,z,w,h,style==3?0xd0a275:0x9d7a59);
@@ -1001,9 +1037,38 @@ inline void block(Mesh& m,Mesh& glow,Mesh& panes,int row,int i,const Lot* lots,M
             if(!resort)rect(m,u,.083,z+h*.235,w,.069,steel);
             if(shop){
                 for(int sign:{-1,1}){
-                    double c=u+sign*(w*.5+.394);
-                    rect(m,c,.06,z,.499,h+.19,accent);
-                    for(int k=0;k<6;k++)rect(m,c,.07,z+.62-k*.25,.38,.048,0x473e3a);
+                    // Hinged shutters. The rebate and projecting louvers
+                    // catch the sun at different angles on each leaf.
+                    const double angle=.07+.16*((style+sign+5)%5);
+                    const V hinge=p(u+sign*(w*.5+.134),.115,z);
+                    V along=axis*(sign*std::cos(angle))+forward*std::sin(angle);
+                    V face=forward*std::cos(angle)-axis*(sign*std::sin(angle));
+                    auto panel=[&](double a,double b,double low,double high,double front,double back,RGB paintColor){
+                        V bottom=hinge+V(0,0,low)+face*front;
+                        V top=hinge+V(0,0,high)+face*back;
+                        if(sign<0)std::swap(a,b);
+                        m.quad(bottom+along*a,top+along*a,top+along*b,bottom+along*b,paintColor);
+                    };
+                    const RGB faded=flora::tint(accent,1.12+.059*(style%3));
+                    panel(0,.505,-.868,.868,0,0,flora::tint(accent,.58));
+                    for(double c:{0.,.451})panel(c,c+.054,-.87,.87,.043,.043,faded);
+                    for(int k=0;k<10;k++){
+                        double baseZ=-.777+.158*k;
+                        panel(.05,.458,baseZ,baseZ+.136,.064,.007,k%3?accent:faded);
+                    }
+                    for(int end:{-1,1}){
+                        panel(.052,.453,end*.818-.052,end*.818+.052,.042,.042,accent);
+                        panel(.005,.207,end*.782-.017,end*.782+.017,.074,.074,steel);
+                    }
+                    // Dark streaks run down below the end of the sill,
+                    // tapering and fading as they meet the siding.
+                    for(int stain=0;stain<3;++stain){
+                        double a=u+sign*(w*.5+.137-.062*stain);
+                        V start=p(a,.024,z-.946);
+                        V end=start-V(.018*sign,0,.219+.16*std::cos(style+sign+3*stain));
+                        m.tri(start-axis*.024,start+axis*.024,end,flora::tint(paint,.79+.062*stain));
+                        m.data.back().rgb=paint;
+                    }
                 }
                 if(style%3==0){
                     box(u,.26,z-.642,.89,.57,.394,0xccc9b5);

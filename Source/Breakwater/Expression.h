@@ -14,7 +14,15 @@ constexpr Features cast[]={
     {-26,37,1657,1657,4.7,5,1593},
     {-35,29,1635,1635,6.3,-4,1577}
 };
-struct Motion { double blink,glance,brow,smile; };
+struct Motion { double blink,glance,brow,smile,elevation=0.,jaw=0.; };
+// Separate jaw motion from the smile. Leave short rests between phrases
+// and close fully when the speaker yields the turn.
+inline double articulation(double time,int style,double speaking,double alarm){
+    const double t=time+style*.897;
+    const double vowel=life::smooth(.49+.38*std::sin(17.8*t)+.21*std::sin(27.2*t));
+    const double pause=life::smooth(.78+.61*std::sin(4.71*t));
+    return limit(speaking*(.18+.82*vowel)*pause+.48*alarm,0.,1.);
+}
 inline Motion sample(double t,int id,double alarm){
     // Each identity has a different pattern of fixation periods. No dependence
     // on frame rate or the number of intervening off-camera updates.
@@ -27,13 +35,36 @@ inline Motion sample(double t,int id,double alarm){
     }
     const double shift=std::tanh(5.*std::sin(phase*1.71)+2.*std::sin(phase*.97));
     return {blink,shift*(1.-alarm),.38*std::sin(.98*phase)+.94*alarm-.42*blink,
-            .48+.46*std::sin(phase*.83)-1.28*alarm};
+            .48+.46*std::sin(phase*.83)-1.28*alarm,
+            (.32*std::tanh(4.*std::sin(phase*.92))+.08*std::sin(phase*4.9))*(1.-alarm)};
+}
+struct Attention {double yaw=0.,pitch=0.;};
+// In the portrait camera, notice a nearby observer intermittently. Eyes
+// acquire first, then give up part of the rotation as the head catches up.
+inline Attention notice(Motion& m,V observer,double time,int style,double alarm){
+    if(observer.x<.1)return {};
+    const double yaw=std::atan2(observer.y,observer.x)*life::degrees;
+    const double pitch=std::atan2(observer.z,std::hypot(observer.x,observer.y))*life::degrees;
+    const double visible=(1.-life::smooth((std::abs(yaw)-30.)/30.))*
+        (1.-life::smooth((std::abs(pitch)-23.)/20.))*(1.-limit(alarm,0.,1.));
+    const double phase=std::remainder(time+style*1.043,6.85);
+    const auto hold=[&](double lead,double ease){
+        return visible*(1.-life::smooth((std::abs(phase+lead)-.68)/ease));
+    };
+    const double eyes=hold(.095,.18),head=hold(-.075,.48);
+    const Attention result{head*limit(.62*yaw,-16.,16.),head*limit(.61*pitch,-8.,8.)};
+    m.glance+=eyes*(limit((yaw-result.yaw)*.108,-1.57,1.57)-m.glance);
+    m.elevation+=eyes*(limit((pitch-result.pitch)*.19,-1.72,1.72)-m.elevation);
+    m.brow+=.24*head;
+    m.smile+=.24*head*(1.-m.smile);
+    return result;
 }
 struct Shape {
-    float lid,iris,brow,lip;
+    float lid,iris,brow,lip,cheek,spread,jaw;
     V offset(const Motion& m) const {
-        return {0,.00115*iris*m.glance,
-                .001*(lid*m.blink+brow*m.brow+lip*m.smile)};
+        return {.001*(cheek-.24*lip)*m.smile-.0014*jaw*m.jaw,
+                .00115*iris*m.glance+.001*spread*m.smile,
+                .001*(lid*m.blink+brow*m.brow+(lip+1.38*cheek)*m.smile-5.2*jaw*m.jaw)};
     }
 };
 inline Shape bind(V p,int id){
@@ -53,25 +84,29 @@ inline Shape bind(V p,int id){
                       (1.-life::smooth(std::abs(dz-19.)/14.));
     const double lip=front*2.15*(1.-life::smooth(std::abs(std::abs(y-f.mouthY)-23.)/20.))*
                      (1.-life::smooth(std::abs(z-f.mouthZ)/19.));
-    return {float(lid),float(iris),float(brow),float(lip)};
+    const double cheek=front*(1.-life::smooth(std::abs(dx)/25.))*
+                      (1.-life::smooth(std::abs(dz+29.)/18.));
+    const double jaw=life::smooth((p.x-.002)/.076)*life::smooth((f.mouthZ+3.-z)/10.)*
+        life::smooth((z-f.mouthZ+76.)/38.)*(1.-life::smooth((std::abs(y-f.mouthY)-25.)/48.));
+    return {float(lid),float(iris),float(brow),float(lip),float(cheek),
+            float(lip*(y<f.mouthY?-.52:.63)),float(jaw)};
 }
 
 // Bisect an edge on both adjacent faces using the same new vertex. The
 // edge decision uses positions only so duplicate UV seams remain watertight.
-template<class Add>
-inline void refine(int id,std::vector<V>& points,std::vector<int>& indices,Add add){
-    const auto& f=cast[id];
+template<class Spacing,class Add>
+inline void tessellate(std::vector<V>& points,std::vector<int>& indices,Spacing spacing,Add add){
     for(int pass=0;pass<4;pass++){
         std::unordered_map<uint64_t,int> edges;
         auto split=[&](int a,int b){
             const auto p=(points[a]+points[b])*.5;
-            if(p.x<.055 || std::abs(p.z-0.001*(p.y<0?f.zLeft:f.zRight))>.015 ||
-               std::abs(p.y-0.001*(p.y<0?f.left:f.right))>.023)return -1;
+            const double step=spacing(p);
+            if(step<=0.)return -1;
             const auto d=points[a]-points[b];
-            if(d.x*d.x+d.y*d.y+d.z*d.z<.0028*.0028)return -1;
+            if(d.x*d.x+d.y*d.y+d.z*d.z<step*step)return -1;
             const auto key=(uint64_t(std::min(a,b))<<32)|uint32_t(std::max(a,b));
             auto entry=edges.emplace(key,int(points.size()));
-            if(entry.second){points.push_back(p);add(a,b);}
+            if(entry.second)points.push_back(add(a,b,p));
             return entry.first->second;
         };
         std::vector<int> out;
@@ -96,5 +131,17 @@ inline void refine(int id,std::vector<V>& points,std::vector<int>& indices,Add a
         indices.swap(out);
         if(edges.empty())break;
     }
+}
+
+inline double eyeSpacing(V p,int id){
+    const auto& f=cast[id];
+    if(p.x<.055 || std::abs(p.z-0.001*(p.y<0?f.zLeft:f.zRight))>.015 ||
+        std::abs(p.y-0.001*(p.y<0?f.left:f.right))>.023)return 0.;
+    return .0028;
+}
+template<class Add>
+inline void refine(int id,std::vector<V>& points,std::vector<int>& indices,Add add){
+    tessellate(points,indices,[=](V p){return eyeSpacing(p,id);},
+        [&](int a,int b,V p){add(a,b);return p;});
 }
 }

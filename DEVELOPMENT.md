@@ -58,10 +58,9 @@ running. If both sides are blocked, move the car to a clear area.
 | Run | Push the stick to its rim | Hold Shift |
 | Look around | Drag the open scene | Mouse or arrows |
 | Greet someone | Tap Talk | Q |
-| Swing | Tap Punch | F |
 | Take or reclaim a car | Tap Steal or Enter beside either door | E |
 
-The three right-thumb buttons stay in the same places. A highlighted ring
+The two right-thumb buttons stay in the same places. A highlighted ring
 shows when a person or vehicle is in range. A look drag can cross a button
 without triggering it. Each new press performs one action. Release the stick
 and drag the view to orbit without turning the character.
@@ -77,16 +76,13 @@ and head toward the curb. Entry and exit use a camera cut. Doors do not open.
 The two traffic models have different acceleration from the coupe. Paint,
 wheel angle and damage stay with each car. Walk back to a car you left and
 use **Enter** to reclaim it. The fleet has one coupe, one unattended sedan and
-five occupied cars. There are no respawns. Taking them all leaves no moving
+fifteen occupied cars, including two taxis. There are no respawns. Taking them all leaves no moving
 traffic until Reset or a restart. Replay uses the original scripted routes.
 
 **Meet a local.** Face someone within about three metres and use Talk.
 Walkers pause, turn and nod. Shoppers keep their place and acknowledge
 you. Replies appear as short captions. Someone who was just startled may
-ask for space. A punch can miss. The game checks reach again as the hand
-extends, about 0.22 seconds into the swing. Close walkers recoil and move
-away, nearby witnesses turn, and another hit during recovery can cause a
-fall. Customers react at their counters. Dialogue is scripted and unvoiced.
+ask for space. Dialogue is scripted and unvoiced.
 
 The sidewalks, central pier, marked passage and freight yard are walkable.
 Collision boundaries approximate visible geometry. Look for the LOBBY sign at Azure to enter on foot.
@@ -156,11 +152,17 @@ screen-space reflections. In a development build, tap
 **Replay** to see the viewport size, game tick rate and 95th-percentile
 frame time. Tap **Quality 30** during Replay on the phone to switch to
 **Fast 60**. Tap again to restore native quality. **Drive** retains the choice
-for this session. AirPlay uses the previously selected mode. Quality requests
-100% scene scale and three shadow cascades. Fast starts at 80% with two
+for this session. AirPlay uses the previously selected mode. Quality starts at
+100% scene scale with three shadow cascades and can drop to 80%. Fast starts at 80% with two
 cascades, disables the screen-space effects and adjusts by five points between
-65% and 90% after two slow or three fast five-second samples. The HUD stays
-at display scale. Start a performance comparison with `-Performance` or
+65% and 90%. Both modes use two slow or three fast five-second intervals,
+checking GPU time when available. Serious thermal pressure sheds five points
+per sample. Critical pressure goes straight to the mode minimum. Recovery
+requires nominal thermal pressure or unsupported thermal readings. The HUD stays
+at display scale. The HUD rasterizes the bold font at the final pixel size.
+Its buttons and thumb pads use rounded contours with a one-pixel fade
+along each edge. The tap zones extend above and below the visible buttons
+and leave open space for camera drags. Start a performance comparison with `-Performance` or
 leave that switch off to start in Quality. These rates are targets. The
 viewport alone cannot confirm the internal render target.
 
@@ -186,7 +188,7 @@ poses. Clothing tints vary across the crowd and stay fixed for each person.
 Falls use joint animation and clearance checks around the body. The player’s hand curls as a group. There are no individual finger bones or full-body ragdolls.
 The resident materials use the original color, packed surface and normal
 textures. The rig computes tangent frames once per mesh and rotates them
-with the hands, body and head. The normal textures are capped at 1024.
+with the hands, body and head. The driver uses a 2048 normal map limit. The other characters use 1024.
 To regenerate from the six original GLBs, run `python3 Scripts/fit-crowd.py`
 and `python3 Scripts/extract-crowd.py`. Both use Downloads by default.
 The sky mixes the [Rosendal Park sunset panorama](https://polyhaven.com/a/rosendal_park_sunset_puresky)
@@ -235,27 +237,31 @@ shadows follow the terrain independently of the car body.
 Each pedestrian uses a speed-matched stride and a two-link knee solution.
 During stance, the foot goal stays fixed on the pavement while the body passes.
 The head counter-rotates against the chest and occasionally glances sideways.
-The 16 walkers share six textured body meshes. Distant walkers still move
-each frame. Skeleton updates are staggered every two frames beyond 30 m and
-every four beyond 75 m. Walkers over 100 m away and more than 18 m behind
-the camera keep their last pose while their position advances. The walking
+The 40 moving residents share six textured body meshes. Distant walkers still move
+each frame. Every walker gets a fresh pose inside 30 m. Farther out, skeleton
+updates run every two to six frames. People outside the view keep their
+last pose while their position advances, with extra room for shadows and pans. The walking
 component carries the hips' sway and rise so Unreal can track that motion
 between frames. The 43 customers in the shops and marina use those
 same characters. Nearby customers shift weight and glance toward companions.
 The close-up meshes subdivide the eye regions along shared edges. A second
 mesh section fits moving corneal caps, irises and blinking lids to the six
-heads. The mouth still uses texture and local deformations, without a jaw
-rig or teeth. To rebuild the eye texture, compile Scripts/Cornea.cpp with
+heads. A fitted strip along each mouth adds lip separation, shaded teeth
+and jaw motion during conversation. Lashes track each blink. The mouth
+follows conversation timing without audio synchronization. To rebuild the eye texture, compile Scripts/Cornea.cpp with
 C++17 and pass Build/Crowd/T_Cornea.tga as the output path.
-Two captured walks and a jog drive upper-body timing. Leg contacts remain
-procedural. Two pairs can exchange glances, gestures and regroup. Only
-the model with a free arm has full elbow motion. The data used in this
+Two captured walks and a jog drive 16 channels, including hip rotation,
+head pitch, shoulder roll and foot lift. A procedural solver locks the
+feet to the ground. Twelve pairs can walk together in free play. Three
+additional customer and server pairs approach the market counters, stop,
+face each other and go their separate ways. The data used in this
 project was obtained from [Carnegie Mellon](https://mocap.cs.cmu.edu/).
 The database was created with funding from NSF EIA-0196217.
 Scripts/retarget-walk.py records the source takes and checksums. In Street the
 component carries the movement of the eye midpoint to help temporal AA.
-The source hand on the crossing pedestrian’s right side has independent
-weights down to the tips. The left sleeve remains partially joined to the hip.
+The fitting script separates the player’s left sleeve from the hip and
+closes the seam. Each hand now follows its own arm. The other five models
+retain the arm poses in the source meshes.
 
 The detailed material uses a single 512 × 512 linear RGBA map for fabric,
 hair ridges and two skin slopes. The mesh carries a hair mask, eye mask and
@@ -265,10 +271,9 @@ These control highlights across the cheeks, nose and forehead. The beanie
 stays fabric. The detailed material is used on the driver, the first crossing
 character with a detailed face and the six Street subjects. The remaining
 residents use the lighter three-texture material. On five detailed heads,
-147–219 tapered groups of loose hairs follow their roots on the original
+tapered groups of loose hairs follow their roots on the original
 mesh. The groups reuse the same mesh section, UV sample and bone weights.
-They add 735–1,095 triangles to each of those heads. They have no separate
-strand simulation. The skin uses Unreal's Default Lit model.
+Loose locks respond to turns and crosswind as a group. The skin uses Unreal's Default Lit model.
 
 To regenerate the detail map, run the following, then reimport T_Groom
 in the editor if that texture already exists.
@@ -291,18 +296,60 @@ a clock tower on the east terminal and a north-shore hotel. Cavity maps
 from the matching ambientCG Bricks094, PavingStones149 and Bark015 scans
 drive indirect occlusion on masonry, paving and trees.
 
+## Waterfront construction
+
+The three workshops in `Shipyard.h` share timber and brick scans with the
+market. The repair bay has a raised shutter and a boat on trestles. The
+other shutter heights vary to give the buildings distinct silhouettes.
+These interiors are scenery. The original collision limits still apply.
+Replay uses 12 traffic vehicles and 32 moving residents. Live play,
+the 18-shot review and the sustained device test use 16 traffic vehicles
+and 40 moving residents. Two crossovers carry surfboards on roof racks.
+
+The repair apron has five drains and two marked loading pads. The coarse
+stone geometry along the quay comes from eight height profiles reconstructed
+from the normal map of [Gravel022](https://ambientcg.com/view?id=Gravel022),
+which uses rubberduck’s CC0 photoscanned pebbles. Run
+`python3 Scripts/scan-riprap.py` with NumPy and SciPy on macOS to regenerate
+the profiles. The 104 shoreline rocks and 324 gravel-edge stones share a
+single component. Each samples its original patch of the scan. The stones
+are decorative and sit outside the driveways.
+
+Along the boulevard, angled shutters and curved canvas hoods frame the
+windows. Ginger beds, life rings, bags and small objects dress the promenade.
+The pavement wear follows the slab corners and joints.
+
+Static parts share vertices only when positions, normals, surface codes and
+baked light match exactly. Deforming parts and the road material with
+triangle-relative UVs retain their original indexing. The high byte of
+the frond material code controls wind motion, from fixed bases to free tips.
+The camera meters nearby probe samples and gradually adapts at the lobby door.
+
 ## Rendering and offline lighting
 
 The street, shops, ferry terminals, repair yard, bridge and horizon all share
 the geometry builders in Source/Breakwater. The baker traces directional sky
-visibility, one bounce off sunlit surfaces and local spill from luminous
-geometry. The eight lighting files include a separate pass for façade details.
+visibility, two diffuse bounces with sun visibility tests and local spill
+from luminous geometry. The eight lighting files include a separate pass for façade details.
 The versioned RGB multipliers can brighten or shade the static geometry.
+A short-range term darkens cavities within 45 cm. Buildings now use 56
+rays per sample, the island uses 48 and hardware uses 44.
+The bake also writes `Content/Lighting/Sunset.bws`, a 1536 × 384 depth map
+looking back from the sun. The camera filters 16 depth comparisons to
+soften changes in bloom and exposure when the sun passes behind a roof or
+a tree. This map sees static geometry only. The camera resets temporal
+history on cuts, requests velocity blur at driving speed where supported,
+and keeps it off for pedestrians. A second fog layer sits at water level.
 The additional Actors.bwp field stores RGB light at 193,563 positions.
 Characters and the coupe sample eight adjacent cells for a smooth local
 tint. The body paint also interpolates 128 static street reflection views
-in T_CarSky. These maps cannot capture moving subjects. The vehicle
-retains opaque glass, with a reflective coating and dedicated rubber shader.
+in T_CarSky. The coupe adds approximate silhouettes for the two closest vehicles
+within 18 metres. Its glass uses a separate translucent section. If the
+source UV islands do not match the template, the original opaque body
+remains in use. Editor setup disables Nanite on the project's coupe body
+copy to keep the full 324 glazing triangles for the mobile renderer.
+The modeled cabin shares the suspension transform and the
+driver steers with the wheel. Pedestrians are absent from car reflections.
 The sky has a solar disc and a halo aligned with the light at 24° azimuth
 and 10° elevation. The Street portrait fill faces the pavement as the
 camera orbits. The shader also samples a static panorama
@@ -329,7 +376,9 @@ On the Mac the street camera also uses shallow depth of field.
 Use a separate signed iPhone
 run to evaluate changes to GPU time and visibility on the mobile renderer.
 After a fresh iOS package, run `python3 Tests/VisualPackage.py` to check
-the cooked materials and the timestamps of all eight staged lighting files.
+the cooked materials, vehicle meshes, probe field and all eight lighting files.
+Add `--log PLAY_LOG` with an Unreal editor or device session to catch runtime
+fallbacks, including a simplified coupe that loses its transparent windows.
 
 ## Reading a run
 
@@ -338,8 +387,33 @@ and a separate interval, normally five seconds. The last interval may be
 shorter. Compare the early and late intervals for changes in frame pacing.
 Times are wall-clock game tick intervals, rounded to milliseconds for the
 percentile histogram and capped at 250 ms. A Mac replay cannot establish
-on-device performance. Use a signed build on the target phone for GPU
-timings, thermal measurements and presented frame rates.
+on-device performance. The CSV reports target fps (0 on Mac),
+requested scene percentage, thermal level (−1 unknown, 0 nominal, 1 fair,
+2 serious, 3 critical on iOS), GPU sample count and sampled p95 milliseconds.
+A sample count of zero means GPU time was unavailable. These samples read
+the last completed GPU frame and can repeat. Use a signed build on the target phone for GPU
+timings, thermal measurements and presented frame rates. Run
+`python3 Scripts/frame-report.py DEVICE_CSV` to compare the first and
+last full intervals in each quality mode after 15 seconds of warm-up.
+The script rejects editor captures and ignores incomplete samples.
+
+For a full test on iPhone, tap **Replay**, choose a quality mode, then tap
+**Test 20 Min** in a development build. **Cancel** returns to driving.
+The test saves a dedicated CSV. It shows a countdown and leaves a summary
+on screen at the end. The equivalent command-line launch uses
+`-HarborBenchmark=1200` with optional `-Performance` and exits on completion.
+The full cast runs throughout. The test records the viewport, the smallest
+primary scene rectangle observed per interval, physical memory in MiB and
+the requested benchmark duration.
+
+For an iPhone 18 Pro in Quality mode, run
+`python3 Scripts/frame-report.py DEVICE_CSV --verify --panel 2622x1206 --target 30`.
+Use `--target 60` for Fast. The checks require at least 20 minutes without
+resets, thermal readings no higher than fair and at least half of ticks
+with GPU data after warm-up. Quality aims for native resolution, a 36 ms
+p95 tick interval and a 27 ms p95 GPU time. Fast allows 80% scene scale,
+19 ms and 14 ms respectively. These are test criteria. The report covers
+game ticks and renderer timings. Verify presented frames in Instruments.
 
 
 ## Visual regression test
@@ -351,7 +425,8 @@ and captures four driving views followed by six street-camera portraits.
 Eight more frames show a staged damaged vehicle in the gravel yard,
 the bridge, the east and west terminals, the back straight, the rear plate
 and the marina stalls. The editor sets the pose and damage directly
-for these rendering checks. Tests of the underlying collision response are
+for these rendering checks. The timings in `ReplayStill.h` keep full-density
+traffic clear of the car during each exposure. Tests of the underlying collision response are
 in `Tests/HandlingTests.cpp` and `Tests/DistrictTests.cpp`. Files run from
 `Saved/Chase-1.png` through `Saved/Chase-18.png`. Subsequent tests replace these
 frames. The regular run also captures five views of the upper floors,
@@ -390,10 +465,14 @@ from the same setup if encoding the full sequence.
 
 For unattended tests, also create `Saved/StopAfterCaptureOnce` before launch.
 This ends the test play session 12 seconds after the last expected image is
-written, or after a timeout of three minutes for stills and six minutes for
-motion. The editor stays open. For a self-contained comparison, pass two folders
+written. The still capture stops after three minutes without a new shot or
+ten minutes total. Motion captures time out after six minutes.
+The editor stays open. For a self-contained comparison, pass two folders
 of matching captures and the destination HTML path to
-`python3 Scripts/compare-replays.py`. Use `--promenade --compact` on Mac for
+`python3 Scripts/compare-replays.py`. Use `--district --compact` on Mac for
+twelve views of the shipyard, market, coupe, residents and interiors.
+Use `--full --compact` to review all 18 outdoor views and five rooms.
+Use `--promenade --compact` for
 seven JPEG comparisons covering the paving, lighting and crossing. For two
 2027 × 1090 SampleMotionOnce runs, pass the same three arguments to
 `python3 Scripts/compare-motion.py` to step through matching simulation ticks.
@@ -405,7 +484,7 @@ For a deterministic Mac capture, close the editor and run
 Open Breakwater through Epic with other capture markers absent. The test
 displays the mobile HUD in the Mac viewport. It records 396 frames across
 three separate starts using the normal simulation. The first greets a walker
-and checks timed contact. The second reaches the parked sedan from spawn.
+and waits for their reply. The second reaches the parked sedan from spawn.
 The third starts between two stopped cars and takes the occupied one.
 Run `./Scripts/clips.sh BuildOutput/Breakwater-Encounters.webm --encounters`
 for a silent review at 30 fps. This is simulation time. Use a separate,
@@ -415,9 +494,6 @@ uncaptured phone session for performance measurements.
 
 * [Apple game controls](https://developer.apple.com/design/human-interface-guidelines/game-controls)
   informed the spacing of the thumb buttons and visible press feedback.
-* [Epic animation events](https://dev.epicgames.com/documentation/unreal-engine/animation-notifies-in-unreal-engine)
-  informed the single contact cue. Breakwater's procedural rig uses a
-  normalized animation clock and a swept time threshold.
 * [Epic AI perception](https://dev.epicgames.com/documentation/en-us/unreal-engine/ai-perception-in-unreal-engine)
   informed the field-of-view test, occlusion and short-lived reactions.
 * [Epic mobile optimization](https://dev.epicgames.com/documentation/unreal-engine/optimization-and-development-best-practices-for-mobile-projects-in-unreal-engine)
@@ -474,7 +550,12 @@ wear, a fine drainage map and two neighboring views of the street. Each
 view was baked by tracing rays into the game's static meshes. The lookup
 adjusts for the camera angle and lateral position on the road. A simplified
 street width estimates reflection distance, so nearby reflections can slide.
-Moving cars and pedestrians are absent from these baked views.
+The separate `M_RunoffLive` shader projects two nearby vehicle silhouettes
+and one pedestrian onto wet patches in Quality at 90% scale and above.
+It uses their current position, paint, brake state and foot placement.
+These are analytic approximations. The static bake supplies the background.
+Lower quality tiers reduce the number of moving reflections. A missing
+live material falls back to the original `M_Runoff` shader.
 
 Player and traffic tires sample the road as they travel. A shared pool
 of 72 spray particles limits the work in wet areas. The CPU estimates
@@ -493,6 +574,6 @@ BuildOutput/bake-port --road-only
 Reimport T_Depressions and T_StreetSky under Materials/Surfaces in an
 existing editor project. A clean project imports both on first launch.
 The material generator leaves existing assets intact. Changes to runoff.py
-require rebuilding M_Runoff. Use the standard 18-shot replay and pass
+require rebuilding M_Runoff and M_RunoffLive. Use the standard 18-shot replay and pass
 `--seafront --compact` to Scripts/compare-replays.py to review the street.
 Shots 12–16 use fixed camera positions. Shot 3 is a moving camera.

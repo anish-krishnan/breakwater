@@ -26,6 +26,25 @@ static void rooms(){
     auto triangles=(walls.data.size()+lit.data.size()+reflections.data.size())/3;
     std::printf("Furnished frontage budget: %zu triangles\n",triangles);
     assert(triangles<165000);
+    // Azure has two linen hoods on the second storey. Track both
+    // projections as well as the raked slats of the first shop next door.
+    int hoods[2]={},louvers=0;
+    double minAngle=1.,maxAngle=0.;
+    for(const auto& v:walls.data){
+        if(v.rgb==0xe023566bu){
+            assert(v.pos.z>8.98 && v.pos.z<9.95);
+            assert(v.pos.y> -10. && v.pos.y< -8.77);
+            if(v.pos.y> -9.2)++hoods[v.pos.x>bw::azure::x];
+        }
+        if(v.rgb==0xaf4030 && v.pos.z>4.8 && v.pos.z<6.53 &&
+           v.pos.x< -14. && v.n.z>.3 && v.n.z<.5){
+            ++louvers;
+            minAngle=std::min(minAngle,double(std::abs(v.n.x)));
+            maxAngle=std::max(maxAngle,double(std::abs(v.n.x)));
+        }
+    }
+    assert(hoods[0]>40 && hoods[1]>40);
+    assert(louvers>200 && maxAngle-minAngle>.22);
     // Verify physical sightlines, including the geometry appended after
     // the bake. A sign, handle or opaque backing must not cap the portal.
     bw::facadeDetail(walls,lit,reflections);

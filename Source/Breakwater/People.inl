@@ -1,32 +1,101 @@
 // Included inside bw::Drive. Keep the physical and animated roots on the
 // same trajectory even when several fixed steps occur in one render frame.
-struct Walk { double x0,x1,y,phase,speed; };
+// On terminal approaches the route runs along Y at a fixed X instead.
+struct Walk { double start,end,across,phase,speed; bool vertical; };
+static constexpr int firstCounter=26,counterCount=6,replayWalkers=firstCounter+counterCount;
 // Break up the promenade with quiet stretches between groups. Do not walk
 // through the crossing or reverse direction in front of a shop entrance.
 static constexpr Walk walks[]={
-    {-18,11,7.32,19,1.34}, {15,56,7.32,60,1.21},
-    {-18,18,-7.70,45,1.45}, {22,57,-7.70,12,1.34},
-    {68,102,7.32,22,1.49}, {107,146,7.32,45,1.18},
-    {69,103,-7.70,14,1.36}, {-19,55,-92.30,21,1.32},
-    {69,143,-92.30,102,1.25}, {-17,1,-107.32,7,1.2},
-    {29,89,-107.32,90,1.46}, {95,145,-107.32,23,1.26},
+    {-18,11,7.32,19,1.34,false}, {15,56,7.32,60,1.21,false},
+    {-18,18,-7.70,45,1.45,false}, {22,57,-7.70,12,1.34,false},
+    {68,102,7.32,22,1.49,false}, {107,146,7.32,45,1.18,false},
+    {69,103,-7.70,14,1.36,false}, {-19,55,-92.30,21,1.32,false},
+    {69,143,-92.30,102,1.25,false}, {-17,1,-107.32,7,1.2,false},
+    {29,89,-107.32,90,1.46,false}, {95,145,-107.32,23,1.26,false},
     // Companions walk abreast on the wide, shop-side pavement, a
     // quarter step apart. Different stride lengths keep the feet out
     // of sync. Their route clocks remain independent during a detour.
-    {22,57,-8.56,11.73,1.34}, {-18,18,-8.57,45.24,1.45}
+    {22,57,-8.56,11.73,1.34,false}, {-18,18,-8.57,45.24,1.45,false},
+    // Approaching the first block, then along the two long shop fronts.
+    {-29,-19.5,-7.70,5.2,1.21,false}, {-29,-19.5,-8.56,5.48,1.21,false},
+    {-29,-20,7.32,13.4,1.47,false}, {15,56,6.49,59.67,1.21,false},
+    {69,103,-8.56,14.29,1.36,false},
+    {107,146,-7.70,61.,1.30,false}, {107,146,-8.56,61.27,1.30,false},
+    {4,26,-107.32,8.1,1.53,false},
+    // Ferry passengers follow the clear strip between palms and bollards.
+    {-76,-24,-59.32,43.,1.44,true}, {-76,-24,179.32,69.,1.52,true},
+    // Each customer approaches from the left of the register, each
+    // server from the right. These aisles are beyond the promenade rail.
+    // Keep clear of the stools, menu boards, fixed guests and foot rail.
+    {35.02,37.94,15.05,1.1,1.18,false}, {38.16,40.93,17.42,1.1,1.25,false},
+    {43.02,45.88,15.05,6.4,1.29,false}, {46.10,48.82,17.42,6.4,1.14,false},
+    {123.78,126.98,15.05,10.7,1.20,false}, {127.20,129.67,17.42,10.7,1.32,false},
+    // Ferry queues on the landward walks, and the second row of
+    // passengers abreast on the outer boardwalk and inland high street.
+    {-74,-27,-44.30,8.6,1.31,true}, {-74,-27,-43.47,8.87,1.31,true},
+    {-74,-27,164.30,27.3,1.39,true}, {-74,-27,163.47,27.02,1.39,true},
+    {68,102,6.49,21.74,1.49,false}, {107,146,6.49,45.28,1.18,false},
+    {-19,55,-91.47,20.71,1.32,false}, {69,143,-91.47,102.26,1.25,false}
 };
+static constexpr int walkerTotal=2+sizeof(walks)/sizeof(walks[0]);
 static constexpr int companion(int i){
-    return i==4?15:i==15?4:i==5?14:i==14?5:-1;
+    switch(i){
+        case 4:return 15; case 15:return 4;
+        case 5:return 14; case 14:return 5;
+        case 3:return 19; case 19:return 3;
+        case 8:return 20; case 20:return 8;
+        case 16:return 17; case 17:return 16;
+        case 21:return 22; case 22:return 21;
+        case 32:return 33; case 33:return 32;
+        case 34:return 35; case 35:return 34;
+        case 6:return 36; case 36:return 6;
+        case 7:return 37; case 37:return 7;
+        case 9:return 38; case 38:return 9;
+        case 10:return 39; case 39:return 10;
+        default:return -1;
+    }
 }
+static constexpr int personStyle(int i){return i<walkerTotal?i:i-walkerTotal+2;}
+static bool verticalWalk(int i){return i<2 || (i<walkerTotal && walks[i-2].vertical);}
 
 // Reverse over a short interval rather than flipping the entire skeleton
 // in one frame. The crossing walkers still match Drive.h on the roadway.
-static double walkPace(int i){return i<2?1.45:i>=16?1.58:walks[i-2].speed;}
+static double walkPace(int i){return i<2?1.45:i>=walkerTotal?1.58:walks[i-2].speed;}
 static double walkStride(int i){return 1.217+.32*(walkPace(i)-1.2)+.018*(i%3)-(i==14?.031:0.);}
+static constexpr bool atCounter(int i){return i>=firstCounter && i<firstCounter+counterCount;}
+struct CounterVisit {
+    Pose pose;
+    double phase,strideTime,standing;
+    XY velocity;
+};
+// A paired timetable lets the customer and server finish a conversation
+// together despite starting from different distances. Integrate a trapezoid
+// in speed so feet stop cycling while waiting and never snap on a loop.
+static CounterVisit counterVisit(int i,double seconds){
+    const auto& w=walks[i-2];
+    const bool server=i%2;
+    const double period=13.8+.73*((i-firstCounter)/2);
+    const double laps=std::floor((seconds+w.phase)/period);
+    const double t=seconds+w.phase-period*laps;
+    constexpr double ramp=.57;
+    const double trip=(w.end-w.start)/w.speed+ramp;
+    const bool outbound=t<7.8;
+    const double u=limit(outbound?t-4.1:period-t,0.,trip);
+    const double speed=std::min({1.,u/ramp,(trip-u)/ramp});
+    const double q=std::min(u,trip-u);
+    const double elapsed=q<ramp?.5*q*q/ramp:q-.5*ramp;
+    const double travel=u<trip*.5?elapsed:trip-ramp-elapsed;
+    const double stride=2.*(trip-ramp)*(laps+(outbound?0.:1.))+(outbound?travel:-travel);
+    const double sign=server?1.:-1.,direction=outbound?sign:-sign;
+    const double x=(server?w.start:w.end)+sign*w.speed*travel;
+    const double yaw=-sign*turn+turn*(outbound?1.:-1.)*speed*speed*(3.-2.*speed);
+    return {{x,w.across,yaw},t,stride,1.-speed,{direction*speed*w.speed,0.}};
+}
 static Pose walkRoute(int style,double time){
+    if(atCounter(style))return counterVisit(style,time).pose;
     const auto& w=walks[style<2?0:style-2];
     const double speed=walkPace(style);
-    const double span=style<2?26.:w.x1-w.x0;
+    const double span=style<2?26.:w.end-w.start;
     const double t=(style<2?17.*style:w.phase)+time*speed;
     const double half=std::floor(t/span),u=t-span*half;
     const bool back=std::fmod(half,2.)!=0;
@@ -36,8 +105,9 @@ static Pose walkRoute(int style,double time){
     const double offset=(d<span*.5?1.:-1.)*r*(1.-f)*(1.-f)*.5;
     const double t0=.5-.5*f;
     const double angle=pi*(back?1.:0.)+(back?-1.:1.)*pi*t0*t0*(3.-2.*t0);
-    return style<2?Pose{61.+style*2.,-17.+d+offset,angle+turn}:
-                   Pose{w.x0+d+offset,w.y,angle};
+    if(style<2)return {61.+style*2.,-17.+d+offset,angle+turn};
+    const double station=w.start+d+offset;
+    return w.vertical?Pose{w.across,station,angle+turn}:Pose{station,w.across,angle};
 }
 
 
@@ -52,23 +122,22 @@ struct Pedestrian {
     double pathTime=0,strideTime=0;
     double alarm=0,attention=0,turnHead=0,brace=0,fall=0;
     double down=0,dodge=0,watch=0,contact=0;
-    double conversation=0,standing=0,recoil=0,shaken=0;
+    double conversation=0,standing=0,shaken=0;
     int lastBody=-1;
     bool active=false;
 };
-static constexpr int maxPeople=22;
+static constexpr int maxPeople=walkerTotal+trafficCount;
 Pedestrian people[maxPeople]{};
 int formerDrivers=0;
-Pose refuge[6]{};
+Pose refuge[trafficCount]{};
 // A disturbance has a short lifetime, even if the player immediately drives away.
 XY incident{};
 double incidentTime=-100., greetingTime=-100.;
-int struckGuest=-1,greetedGuest=-1;
+int greetedGuest=-1;
 
-void disturbance(XY point,int guest=-1){
+void disturbance(XY point){
     incident=point;
     incidentTime=time;
-    struckGuest=guest;
     for(auto& person:people){
         if(!person.active)continue;
         const auto delta=physics::at(person.pose)-point;
@@ -82,8 +151,8 @@ void disturbance(XY point,int guest=-1){
 // A displaced motorist starts on the vacated door side and retreats
 // toward the pavement. Keep the same body for subsequent encounters.
 void leaveVehicle(Pose door){
-    if(!crowdEnabled || formerDrivers>=6)return;
-    auto& p=people[16+formerDrivers];
+    if(!crowdEnabled || formerDrivers>=trafficCount)return;
+    auto& p=people[walkerTotal+formerDrivers];
     const XY here=physics::at(door),away=here-physics::at(car);
     XY normal=physics::normal(here);
     if(normal.dot(away)<0.)normal=normal*-1.;
@@ -96,8 +165,11 @@ void leaveVehicle(Pose door){
     p.evade=away*(1./std::max(.1,away.magnitude()));
     p.dodge=.29;
 }
-int peopleCount()const{return crowdEnabled?16+formerDrivers:2+std::min(14,walkerCount);}
-Pose personRoute(int i,double t)const{return i>=16?refuge[i-16]:i<2 || crowdEnabled?walkRoute(i,t):walkers[i-2];}
+int peopleCount()const{
+    if(!crowdEnabled)return 2+std::min(14,walkerCount);
+    return fullDistrict()?walkerTotal+formerDrivers:replayWalkers;
+}
+Pose personRoute(int i,double t)const{return i>=walkerTotal?refuge[i-walkerTotal]:i<2 || crowdEnabled?walkRoute(i,t):walkers[i-2];}
 Pose personPose(int i)const{
     return people[i].active?people[i].pose:personRoute(i,time);
 }
@@ -106,6 +178,7 @@ XY personVelocity(int i)const{
     return (physics::at(personRoute(i,time+step))-physics::at(personRoute(i,time)))*(1./step);
 }
 double personGround(int i)const{
+    if(atCounter(i))return .115;
     const auto p=personPose(i);
     const double u=limit((std::abs(lateral(p.x,p.y))-5.59)/.65,0.,1.);
     if(p.y<-105 && driveway(p.x))return groundHeight(p.x,p.y);
@@ -132,7 +205,7 @@ void noticeTraffic(Pedestrian& p,int i,const Body& player){
         const auto at=physics::at(other.pose);
         look(at,limit((13.-(at-pos).magnitude())*.13,0.,.88));
     }
-    for(int j=0;j<7;++j){
+    for(int j=0;j<=activeTraffic();++j){
         const auto& a=j?cars[j-1]:player;
         const auto at=physics::at(a.pose),d=pos-at;
         if(d.dot(d)>56.*56.)continue;
@@ -173,10 +246,10 @@ static XY bounded(XY v,double size){
 // even when the walker reverses at the end of their promenade section.
 XY passingOffset(int i,Pose path,const Body& player)const{
     if(!crowdEnabled && i>=2)return {};
-    const XY along=i<2?XY{0.,1.}:XY{1.,0.},across=along.right();
+    const XY along=verticalWalk(i)?XY{0.,1.}:XY{1.,0.},across=along.right();
     const XY origin=physics::at(path);
     XY detour{};
-    for(int j=0;j<7;++j){
+    for(int j=0;j<=activeTraffic();++j){
         const auto& a=j?cars[j-1]:player;
         const XY d=physics::at(a.pose)-origin;
         if(d.dot(d)>30. || a.velocity.dot(a.velocity)>=.16)continue;
@@ -206,6 +279,18 @@ XY passingOffset(int i,Pose path,const Body& player)const{
         const double eased=diversion*u*u*(3.-2.*u);
         if(std::abs(eased)>detour.magnitude())detour=across*eased;
     }
+    // A stopped car can divert one pedestrian onto the other half of
+    // the crossing. The walker with a free lane makes room in advance.
+    if(i<2 && !detour.x && people[1-i].active){
+        const auto& other=people[1-i];
+        const double sign=i?1.:-1.;
+        const double gap=sign*(path.x-other.pose.x);
+        const double distance=std::abs(path.y-other.pose.y);
+        if(gap<.82 && gap>-.3 && distance<2.5 && !other.fall){
+            const double u=limit((2.5-distance)/1.78,0.,1.);
+            detour.x=sign*(.82-gap)*u*u*(3.-2.*u);
+        }
+    }
     return detour;
 }
 void advancePerson(Pedestrian& p,int i,const Body& player){
@@ -222,7 +307,21 @@ void advancePerson(Pedestrian& p,int i,const Body& player){
     if(escaping || down || !parked || (physics::at(driver)-pos).magnitude()>3.65)p.conversation=0.;
     const bool chatting=p.conversation>0.;
     if(chatting){p.focus=physics::at(driver);p.watch=.46;}
-    const bool resting=chatting || (i>=16 && offset.dot(offset)<.018 && !escaping);
+    // Solo passengers stop to look towards the water. Pause the route
+    // clock too, so leaving the rail never requires a catch-up sprint.
+    // Greetings, hazards and blocked pavement take precedence.
+    bool watching=false;
+    if(i>=16 && i<walkerTotal && companion(i)<0 && !chatting &&
+       !down && !escaping && !p.alarm && !p.shaken && !p.brace && offset.dot(offset)<.032){
+        const double period=16.4+1.7*(i%5);
+        const double phase=std::fmod(time+i*4.123,period);
+        if(phase<2.3+.28*(i%4)){
+            watching=true;
+            p.focus=pos+physics::normal(pos)*9.+physics::heading(path)*2.;
+            p.watch=.19;
+        }
+    }
+    const bool resting=chatting || watching || (i>=walkerTotal && offset.dot(offset)<.018 && !escaping);
     p.standing+=limit((resting && !down?1.:0.)-p.standing,-step*5.,step*4.);
     const bool delayed=resting || down || escaping || offset.dot(offset)>.16;
     if(!delayed){
@@ -410,21 +509,31 @@ void updatePeople(Body& player,Pose before,const Pose* previous){
     personImpact=std::max(0.,personImpact-step*2.25);
     for(int i=0;i<peopleCount();++i){
         auto& p=people[i];
+        // The terrace is on the far side of the railing. Keep the actual
+        // walkway collision solver from clamping these people into the road.
+        if(atCounter(i)){
+            const auto visit=counterVisit(i,time);
+            p.active=true;
+            p.pathTime=time;p.strideTime=visit.strideTime;
+            p.pose=visit.pose;p.velocity=visit.velocity;
+            p.standing=p.attention=visit.standing;
+            continue;
+        }
         if(!p.active){
             p.active=true;
             p.pathTime=p.strideTime=time-step;
             p.pose=personRoute(i,p.pathTime);
             p.velocity=(physics::at(personRoute(i,time))-physics::at(p.pose))*(1./step);
         }
-        for(double* timer:{&p.down,&p.dodge,&p.watch,&p.contact,&p.alarm,&p.conversation,&p.recoil,&p.shaken})*timer=std::max(0.,*timer-step);
+        for(double* timer:{&p.down,&p.dodge,&p.watch,&p.contact,&p.alarm,&p.conversation,&p.shaken})*timer=std::max(0.,*timer-step);
         const auto start=physics::at(p.pose);
         noticeTraffic(p,i,player);
         advancePerson(p,i,player);
         personCar(p,i,start,player,before,0);
-        for(int k=0;k<6;++k)personCar(p,i,start,cars[k],previous[k],k+1);
+        for(int k=0;k<activeTraffic();++k)personCar(p,i,start,cars[k],previous[k],k+1);
         if(p.contact>0. || p.fall>0.){
             clearLimbs(p,player,0);
-            for(int j=0;j<6;j++)clearLimbs(p,cars[j],j+1);
+            for(int j=0;j<activeTraffic();j++)clearLimbs(p,cars[j],j+1);
         }
         personScenery(p,i);
     }

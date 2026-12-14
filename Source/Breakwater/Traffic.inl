@@ -37,7 +37,13 @@
         }
 
         const double lane=edge*dir;
-        double cruise=i%2?12.:10.;
+        // Through traffic runs at different speeds. Keep each driver's
+        // preference attached to the vehicle until it leaves the flow.
+        constexpr double extraPace[]={10.8,11.6,9.7,12.8,10.4,12.2,11.3,10.9,10.6,12.4};
+        static_assert(sizeof(extraPace)/sizeof(extraPace[0])==trafficCount-baseTraffic);
+        const double preferred=i<baseTraffic?(i%2?12.:10.):extraPace[i-baseTraffic];
+        const double headway=i<baseTraffic?.34:.34+.055*((i*7)%5);
+        double cruise=preferred;
         bool blocked=false;
         auto brakeFor=[&](double gap,double leadSpeed,double margin,double decel){
             const double available=std::max(0.,gap-margin);
@@ -77,11 +83,11 @@
             const double planned=lane+(2.5+a.passOffset-lane)*limit(eta*.88,0.,1.);
             if(std::abs(future-planned)>width+1.18 && (distance>8. || std::abs(offset-lane)>width+1.15))return;
             const double lead=std::max(0.,velocity.dot(tangent));
-            brakeFor(distance-a.lengthRadius-tail,lead,1.25+.34*std::max(0.,v),4.5);
+            brakeFor(distance-a.lengthRadius-tail,lead,1.25+headway*std::max(0.,v),4.5);
         };
         const auto facing=physics::heading(car);
         ahead(car,facing*speed+facing.right()*sideways,true);
-        for(int k=0;k<6;k++)if(k!=i)ahead(cars[k].pose,cars[k].velocity,!hasDriver(k+1));
+        for(int k=0;k<activeTraffic();k++)if(k!=i)ahead(cars[k].pose,cars[k].velocity,!hasDriver(k+1));
 
         // Reserve the crossing for the whole interval between our front
         // and rear bumper passing it, including a walking-speed margin.
@@ -114,7 +120,7 @@
         const auto target=along-right*((lane-2.5-a.passOffset)*.21);
         const double error=std::atan2(f.cross(target),f.dot(target));
         const double desired=limit(v*bend+error*3.7,-1.2,1.2);
-        cruise=std::min(cruise,(i%2?12.:10.)*limit(1.-.46*std::abs(error),.22,1.));
+        cruise=std::min(cruise,preferred*limit(1.-.46*std::abs(error),.22,1.));
         if(a.passHold)cruise=std::min(cruise,8.);
         // Brake progressively on approach, then hold while waiting. A hard
         // stop uses all available longitudinal traction after pedal take-up.
@@ -182,9 +188,9 @@
         // Revisit only bodies touched by a pair correction after pass one.
         for(int pass=0;pass<6;pass++){
             unsigned touched=0;
-            for(int i=0;i<6;i++){
+            for(int i=0;i<activeTraffic();i++){
                 Body& a=i?cars[i-1]:player;
-                for(int j=i+1;j<=6;j++){
+                for(int j=i+1;j<=activeTraffic();j++){
                     XY n,point;double depth;
                     const bool contact=pass?physics::overlap(a,cars[j-1],n,point,depth):
                         firstContact(a,i?previous[i-1]:car,cars[j-1],previous[j-1],n,point,depth);
@@ -193,7 +199,7 @@
                     touched|=(1u<<i)|(1u<<j);
                 }
             }
-            for(int i=0;i<=6;i++)if(!pass || (touched&(1u<<i))){
+            for(int i=0;i<=activeTraffic();i++)if(!pass || (touched&(1u<<i))){
                 Body& a=i?cars[i-1]:player;
                 scenery(i,a,i?previous[i-1]:car);
             }

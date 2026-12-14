@@ -45,7 +45,7 @@ def texture(name, packed):
     if name.endswith("_N"):
         # glTF uses +Y normals. Unreal expects the opposite green direction.
         options.update(compression_settings=tc.TC_NORMALMAP, srgb=False,
-                       flip_green_channel=True, max_texture_size=1024)
+                       flip_green_channel=True, max_texture_size=2048 if name == "T_Walker3_N" else 1024)
     changed = False
     for key, value in options.items():
         if tex.get_editor_property(key) != value:
@@ -75,17 +75,30 @@ def graph(mat, name):
         link(bounce, result, "B")
         return result
 
-    return node, link, lit
+    def reflection(label, x, y, code, **sources):
+        pins = []
+        for key in sources:
+            pin = ue.CustomInput()
+            pin.set_editor_property("input_name", key)
+            pins.append(pin)
+        result = node(ue.MaterialExpressionCustom, x, y, description=label, inputs=pins,
+                      output_type=ue.CustomMaterialOutputType.CMOT_FLOAT3, code=code)
+        for key, source in sources.items():
+            ref, channel = source if isinstance(source, tuple) else (source, "")
+            link(ref, result, key, channel)
+        return lit(result, x+260, y)
+
+    return node, link, lit, reflection
 
 
 def ocular():
-    name = "M_Ocular"
+    name = "M_Cornea"
     if assets.does_asset_exist(f"{folder}/{name}"):
         return
     mat = tools.create_asset(name, folder, ue.Material, ue.MaterialFactoryNew())
     if not mat:
         raise RuntimeError("Could not create " + name)
-    node, link, lit = graph(mat, name)
+    node, link, lit, reflection = graph(mat, name)
     iris = node(ue.MaterialExpressionTextureSample, -950, -280,
                 texture=texture("T_Cornea", False))
     color = node(ue.MaterialExpressionVertexColor, -950, 120)
@@ -97,9 +110,27 @@ def ocular():
     base = node(ue.MaterialExpressionMultiply, -370, -175)
     link(optical, base, "A")
     link(color, base, "B")
-    rough = node(ue.MaterialExpressionLinearInterpolate, -380, 260, const_a=.51, const_b=.21)
+    rough = node(ue.MaterialExpressionLinearInterpolate, -380, 260, const_a=.51, const_b=.174)
     link(color, rough, "Alpha", "A")
-    for src, prop in ((lit(base, -170, -180), mp.MP_BASE_COLOR), (rough, mp.MP_ROUGHNESS)):
+    # The little sky reflection should survive in shadow. Integrate the
+    # highlight over a pixel and dim it as the lids converge.
+    uv = node(ue.MaterialExpressionTextureCoordinate, -920, 460)
+    ray = node(ue.MaterialExpressionReflectionVectorWS, -920, 660)
+    glint = reflection("Corneal window", -420, 530, """
+        float2 mm = (LensUV - 0.5) * float2(40.0,-20.0);
+        float2 pixel = fwidth(mm);
+        float2 window = mm - float2(-1.88,1.63 + 0.86*Reflected.z);
+        float2 radii = float2(1.29,0.94) + min(pixel,2.0)*0.36;
+        float2 q = window / radii;
+        float spot = saturate(1.0-dot(q,q));
+        float sky = smoothstep(-0.05,0.34,Reflected.z);
+        float front = 1.0-smoothstep(4.2,7.0,length(mm));
+        float coverage = saturate(1.65/max(0.01,pixel.x+pixel.y));
+        return Moisture * (sky * front * float3(.023,.033,.050)
+            + spot * spot * coverage * float3(1.9,1.88,1.77));
+    """, LensUV=uv, Moisture=(color, "A"), Reflected=ray)
+    for src, prop in ((lit(base, -170, -180), mp.MP_BASE_COLOR), (rough, mp.MP_ROUGHNESS),
+                      (glint, mp.MP_EMISSIVE_COLOR)):
         if not edit.connect_material_property(src, "", prop):
             raise RuntimeError(f"{name} output failed at {prop}")
     edit.recompile_material(mat)
@@ -109,7 +140,7 @@ def ocular():
 
 
 def walker(index, detailed=False):
-    name = f"M_Principal{index}" if detailed else f"M_Inhabitant{index}"
+    name = f"M_Portrait{index}" if detailed else f"M_Inhabitant{index}"
     color = texture(f"T_Walker{index}", False)
     masks = texture(f"T_Walker{index}_ORM", True)
     surface = texture(f"T_Walker{index}_N", False)
@@ -129,7 +160,7 @@ def walker(index, detailed=False):
     normal.set_editor_property("sampler_type", ue.MaterialSamplerType.SAMPLERTYPE_NORMAL)
     # Use the original diffuse texture as a fabric mask. Vertex alpha limits
     # the effect to the shirt, even for hair or skin with a similar hue.
-    node, link, lit = graph(mat, name)
+    node, link, lit, reflection = graph(mat, name)
 
     def dot(rgb, y):
         coeff = node(ue.MaterialExpressionConstant3Vector, -490, y,
@@ -255,7 +286,7 @@ def walker(index, detailed=False):
         blush = product(skin, flush, 1260, 1910)
         shaded = blend(shaded, product(shaded, rose, 1520, -80), blush, 1750, -250)
         weave = linear(fibres, "R", .42, .79, -390, 1650)
-        strands = linear(fibres, "G", 1.14, .47, -390, 1870)
+        strands = linear(fibres, "G", 1.44, .45, -390, 1870)
         detail = blend(blend(weave, white, neck, 230, 1730), strands, hair, 490, 1760)
         shaded = product(shaded, detail, 1970, -310)
         # Vary the lobe rather than painting highlights. A roughness floor
@@ -310,7 +341,7 @@ def walker(index, detailed=False):
         # Signed pore slopes in BA. Green stores cross-strand slope,
         # rotated from the bind projection into the scan's tangent frame
         # by vertex RG. Both average to neutral as the mip level increases.
-        pores = linear(pair(fibres, "B", "A", 1390, 3050), "", .265, -.1325, 1600, 3050)
+        pores = linear(pair(fibres, "B", "A", 1390, 3050), "", .18, -.09, 1600, 3050)
         axis = linear(pair(dye, "R", "G", 1390, 3300), "", 2., -1., 1600, 3300)
         ridges = product(axis, linear(fibres, "G", .96, -.48, 1590, 3480), 2000, 3300)
         relief = blend(product(skin, pores, 2000, 3060), ridges, product(hair, neck, 2010, 3550),
@@ -321,6 +352,20 @@ def walker(index, detailed=False):
         total = add(normal, bump, 2690, 2970)
         normal = node(ue.MaterialExpressionNormalize, 2910, 2970)
         link(total, normal, "")
+        ray = node(ue.MaterialExpressionReflectionVectorWS, 3030, 2420)
+        rim = node(ue.MaterialExpressionFresnel, 3030, 2590, exponent=2.8, base_reflect_fraction=0.)
+        sheen = reflection("Sky sheen and soft skin return", 3390, 2340, """
+            float sky = smoothstep(-0.15,0.84,Reflected.z);
+            float band = saturate(1.0-abs(Reflected.z-0.55)*1.75);
+            float3 sheen = sky * float3(.016,.018,.022)
+                + band * band * float3(.018,.013,.010)
+                + Edge * float3(.055,.047,.041);
+            float3 scatter = float3(.029,.013,.009) * (0.36 + Edge);
+            return OpenSky * (HairAmount * sheen * StrandVariation + SkinAmount * scatter);
+        """, Reflected=ray, Edge=rim, OpenSky=visibility, HairAmount=hair, SkinAmount=skin,
+                           StrandVariation=strands)
+        if not edit.connect_material_property(sheen, "", mp.MP_EMISSIVE_COLOR):
+            raise RuntimeError(name + " failed to connect the portrait reflection")
     for sample, channel, prop in ((lit(shaded, 2190, -310), "", mp.MP_BASE_COLOR),
                                   (normal, "", mp.MP_NORMAL),
                                   (rough, "", mp.MP_ROUGHNESS),

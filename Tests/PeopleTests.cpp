@@ -122,23 +122,59 @@ void district(){
     Drive d;
     d.crowdEnabled=true;
     registerStreet(d);
-    assert(d.peopleCount()==16);
+    assert(d.peopleCount()==Drive::walkerTotal && d.activeTraffic()==Drive::trafficCount);
+    int watching[Drive::walkerTotal]={},speaking[Drive::walkerTotal]={};
+    double distance[Drive::trafficCount]={};
     for(int j=0;j<60*70;++j){
         d.update({});
-        for(int i=0;i<16;i++){
+        for(int i=0;i<d.activeTraffic();i++){
+            distance[i]+=d.trafficSpeed(i)*step;
+            assert(d.cars[i].lastHitTime<0.);
+        }
+        for(int i=0;i<d.peopleCount();i++){
             const auto& p=d.people[i];
             const auto pose=d.personPose(i);
             assert(std::isfinite(pose.x+pose.y+pose.yaw));
             assert((physics::at(p.pose)-physics::at(stroll(i,p.pathTime))).magnitude()<4.);
             assert(!p.down);
+            if(i>=16){
+                if(p.standing>.98 && p.attention>.98 && p.velocity.magnitude()<.01)++watching[i];
+                if(personGait(d,i).socialSmile>.25)++speaking[i];
+            }
         }
     }
+    for(int i=16;i<Drive::walkerTotal;++i){
+        if(Drive::companion(i)<0)assert(watching[i]>60);
+        else assert(speaking[i]>60);
+    }
+    for(int i=0;i<d.activeTraffic();++i)
+        assert(d.hasDriver(i+1)?distance[i]>length:distance[i]==0.);
     d.reset(true);d.crowdEnabled=true;
+    assert(d.activeTraffic()==12 && d.peopleCount()==32);
     for(int i=0;i<600;i++)d.update({});
-    for(int i=0;i<16;i++){
+    for(int i=0;i<d.peopleCount();i++){
         assert(!d.people[i].active);
         assert(d.personPose(i).x==stroll(i,d.time).x);
     }
+    d.showcase=true;
+    assert(d.activeTraffic()==Drive::trafficCount && d.peopleCount()==Drive::walkerTotal);
+    for(int i=0;i<d.activeTraffic();++i){
+        const auto a=physics::at(d.trafficPose(i));
+        for(int j=0;j<i;++j)assert((a-physics::at(d.trafficPose(j))).magnitude()>4.8);
+    }
+}
+void crossingClearance(){
+    // A yielding driver can leave a pedestrian on the opposite side of
+    // the crossing. The walker with the clear route makes room and returns.
+    Drive d;
+    d.people[1].active=true;
+    d.people[1].pose={61.22,-2.72,-turn};
+    const physics::Body car{d.car,{}};
+    const Pose path={61.,-2.72,turn};
+    const auto room=d.passingOffset(0,path,car);
+    assert(std::abs(path.x+room.x-d.people[1].pose.x)>.8);
+    d.people[1].pose.y-=3.;
+    assert(!d.passingOffset(0,path,car).magnitude());
 }
 void parkedCar(){
     // Traverse in both directions with the parked player blocking the
@@ -170,6 +206,6 @@ void fixedStep(){
 }
 }
 int main(){
-    nearMiss();witnessTiming();bumperContact();shoeClearance();district();parkedCar();fixedStep();
+    nearMiss();witnessTiming();bumperContact();shoeClearance();district();crossingClearance();parkedCar();fixedStep();
     std::puts("Passed pedestrian contacts, avoidance, gaze, witnesses, animation, replay and fixed-step checks");
 }

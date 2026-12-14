@@ -14,8 +14,8 @@ struct PlayerGait {
         bool planted=true;
     } soles[2];
     double yaw=0.,run=0.,travel=0.,turnRate=0.,glance=0.,pitch=0.;
+    double strideSpeed=0.,acceleration=0.;
     bool ready=false,reverse=false;
-    double wavePose=-1.;
 
     static double angle(double x){return std::remainder(x,2.*pi);}
     static double response(double rate,double dt){return 1.-std::exp(-rate*dt);}
@@ -40,7 +40,7 @@ struct PlayerGait {
         return {local.apply({p.x,p.y,height+sole.lift}),life::yaw(sole.yaw-heading)*roll};
     }
 
-    void stepSole(int leg,const OnFoot& foot,double dt,double phase){
+    void stepSole(int leg,const OnFoot& foot,double dt,double phase,double clearance){
         auto& shoe=soles[leg];
         const double flank=leg?1.:-1.;
         const XY origin=physics::at(foot.pose);
@@ -100,54 +100,34 @@ struct PlayerGait {
             shoe.tilt*=std::exp(-18.*dt);
         }else{
             shoe.tilt=tilt*travel/life::degrees;
-            shoe.lift=(.065+.129*run)*lift*lift*travel;
+            shoe.lift=(.065+.129*run)*lift*lift*travel*clearance;
         }
     }
 
-    // Walker3's right hand is a single continuous surface. Bend its distal
-    // strip along an arc in bind space, keeping the back of the knuckles
-    // outside the curl. Rotate the shading frame along with the fingers.
     struct HandPose { V point; life::Basis rotation; };
-    static HandPose hand(V p,double curl,double turnPalm){
-        auto fingers=life::roll(0.);
-        if(curl>0.){
-            const double d=std::max(0.,.829-p.z);
-            const double bend=36.*curl;
-            const auto r=life::roll(bend*d);
-            // The relaxed fingertips already slope inward on the scan.
-            const double fingerOffset=p.y-.188+curl*.022*life::smooth(d/.075);
-            const double reach=d>0.?std::sin(bend*d*.5):0.;
-            p.y=float(.188+.011*curl*life::smooth((.884-p.z)/.055)
-                      -2.*reach*reach/bend+fingerOffset*r.y.y);
-            if(d>0.)p.z=float(.829+r.y.z*(1./bend+fingerOffset));
-            if(turnPalm==0.)return {p,r};
-            fingers=r;
-        }
+    static HandPose hand(V p,double turnPalm){
         // Spread the palm rotation along the forearm. The wave faces the
         // listener even when the elbow is raised high beside the head.
         const auto r=life::yaw(-1.24*turnPalm*life::smooth((1.046-p.z)/.162));
         const V pivot(.003,.19,.90);
-        return {pivot+r.apply(p-pivot),r*fingers};
+        return {pivot+r.apply(p-pivot),r};
     }
 
     Gait update(const OnFoot& foot,double time,double seconds,
-                double punchPhase=-1.,double greetPhase=-1.,double aimYaw=0.){
+                double greetPhase=-1.,double aimYaw=0.){
         const double dt=limit(seconds,0.,.25);
         if(!ready)yaw=foot.pose.yaw;
-        // Absolute phases share the gameplay clock. The shoulder leads the
-        // arm, which reaches full extension exactly at the 40% contact cue.
         auto envelope=[](double t,double start,double peak,double release,double end){
             return life::smooth((t-start)/(peak-start))*(1.-life::smooth((t-release)/(end-release)));
         };
-        const double strike=envelope(punchPhase,0.,.20,.60,1.);
-        const double drive=envelope(punchPhase,.13,.37,.45,.74);
-        const double extend=envelope(punchPhase,.17,.4,.425,.685);
-        // A punch can interrupt a greeting. Keep the last raised-arm pose
-        // as the source of the blend until the new animation takes over.
-        if(punchPhase<0. || punchPhase>=.20)wavePose=greetPhase;
-        const double wave=envelope(wavePose,0.,.26,.70,1.);
-        const double focus=strike+wave*(1.-strike);
+        const double wave=envelope(greetPhase,0.,.26,.70,1.);
         const double speed=foot.speed;
+        // A short lag in the upper body transfers weight onto the leading
+        // leg during a start and recovers over the hips when braking.
+        if(!ready)strideSpeed=speed;
+        const double change=limit((speed-strideSpeed)*7.,-6.,6.);
+        strideSpeed+=(speed-strideSpeed)*response(7.,dt);
+        acceleration+=(change-acceleration)*response(12.,dt);
         const double direction=std::atan2(foot.velocity.y,foot.velocity.x);
         const double intent=angle(direction-foot.pose.yaw);
         // Keep the torso forward for backpedalling. Hysteresis around the
@@ -155,10 +135,8 @@ struct PlayerGait {
         if(speed>.17)reverse=std::abs(intent)>(reverse?1.86:2.17) && speed<2.3;
         const double aim=direction+(reverse?pi:0.);
         const double walkStep=speed>.17?limit(angle(aim-yaw)*response(14.,dt),-7.*dt,7.*dt):0.;
-        const double turnSpeed=punchPhase>=0.?17.:7.;
-        const double faceStep=limit(angle(aimYaw-yaw),-turnSpeed*dt,turnSpeed*dt);
-        const double rotationStep=walkStep+(faceStep-walkStep)*envelope(
-            punchPhase>=0.?punchPhase:greetPhase,0.,.085,.63,1.);
+        const double faceStep=limit(angle(aimYaw-yaw),-7.*dt,7.*dt);
+        const double rotationStep=walkStep+(faceStep-walkStep)*envelope(greetPhase,0.,.085,.63,1.);
         yaw=angle(yaw+rotationStep);
         turnRate+=((dt>0.?rotationStep/dt:0.)-turnRate)*response(10.,dt);
         run+=(life::smooth((speed-1.72)/2.63)-run)*response(13.,dt);
@@ -168,39 +146,48 @@ struct PlayerGait {
         glance+=(look-glance)*response(6.,dt);
         pitch+=(limit(foot.pitch*20.,-13.,9.)-pitch)*response(6.,dt);
         const double phase=foot.phase;
+        // Sample once before IK. Fade out the recorded path through tight
+        // turns and backpedals, retaining the gesture's authored contacts.
+        const double balance=1.-life::smooth(std::abs(turnRate)/5.);
+        const double recorded=reverse?0.:.91*balance*travel*(1.-wave);
+        const auto motion=capture::stride(1,phase,run);
         const double swing=std::cos(phase-.14)*travel*(reverse?-1.:1.);
         const double breath=std::sin(time*1.61);
         const double shift=std::sin(time*.67)*(1.-travel);
-        const double sway=(-.025*std::sin(phase)*travel*(1.-.5*run)+.019*shift)*(1.-strike)
-                         +.016*strike-.033*drive;
-        const double twist=(4.7+3.3*run)*swing*(1.-focus)+5.*strike-17.*drive;
-        // Transfer weight inside the existing support polygon before solving
-        // either knee. The action never teleports the collision capsule.
-        const double transfer=.089*drive-.018*strike;
+        const double sway=(-.025*std::sin(phase)*travel*(1.-.5*run)+.019*shift)+.49*recorded*
+                         (.01*motion.value[capture::SwayCm]+.025*std::sin(phase)*(1.-.5*run));
+        const double twist=(4.7+3.3*run)*swing*(1.-wave)+
+            .61*recorded*(motion.value[capture::HipYaw]-(4.7+3.3*run)*std::cos(phase-.14));
         const double lean=limit(turnRate*speed*.72,-10.,10.);
-        const auto pelvis=life::yaw(twist/life::degrees);
+        // The unloaded side of the pelvis drops through mid-stance. Use
+        // the resulting hip positions in both IK solves to keep soles fixed.
+        const double drop=(2.75+run)*std::sin(phase-.12)*(travel*(1.-wave)-.64*recorded)
+                          +.64*recorded*motion.value[capture::HipRoll];
+        const auto pelvis=life::yaw(twist/life::degrees)*life::roll(drop/life::degrees);
         Gait g{};
         g.root={foot.pose.x,foot.pose.y,yaw};
         g.ground=foot.floorZ;
         // A run compresses after heel strike and extends through flight.
         double height=g.ground+.899+.002*breath-travel*(.015+.019*run)-
-            travel*(.019+.030*run)*std::cos(2.*phase-.38-run*1.12)-.027*strike+.011*drive;
+            (travel-.58*recorded)*(.019+.030*run)*std::cos(2.*phase-.38-run*1.12)
+            +.0058*recorded*motion.value[capture::RiseCm];
         life::Goal goals[2];
         V hips[2],delta[2];
         for(int i=0;i<2;i++){
             const double t=phase/(2.*pi)+i*.5;
-            stepSole(i,foot,dt,t-std::floor(t));
+            stepSole(i,foot,dt,t-std::floor(t),motion.clearance(i,recorded));
             goals[i]=ankle(soles[i],physics::at(foot.pose),yaw);
             hips[i]={0.,i?.089:-.089,0.};
-            delta[i]=goals[i].position-pelvis.apply(hips[i])-V(transfer,sway,0.);
+            delta[i]=goals[i].position-pelvis.apply(hips[i])-V(0.,sway,0.);
             const auto v=delta[i];
             const double reach=life::thigh+life::shin-.001;
             const double cap=v.z+std::sqrt(std::max(.001,reach*reach-v.x*v.x-v.y*v.y));
             const double soft=std::max(0.,.019-std::abs(height-cap));
             height=std::min(height,cap)-soft*soft/.076;
         }
-        g.bones[0]={{transfer,sway,height-g.ground},0.,twist,0.};
-        const double back=-1.3+.48*breath-(reverse?-1.:2.1)*travel-9.2*run;
+        g.bones[0]={{0.,sway,height-g.ground},0.,twist,drop};
+        const double back=-1.3+.48*breath-(reverse?-1.:2.1)*travel-9.2*run
+            -(reverse?-.48:.77)*acceleration*(1.-wave);
         g.bones[11]={{0.,0.,.135+.002*breath},back,-2.1*twist+.21*glance,
                      lean-1.6*std::sin(phase)*travel-1.25*shift};
         g.lookYaw=.79*glance+twist*.91;
@@ -222,44 +209,34 @@ struct PlayerGait {
                          -flank*(2.+5.*run),-flank*(6.8+1.2*travel+3.4*run)-.52*lean};
             g.bones[7+i]={{0.,0.,-.307},13.+9.*travel+51.*run+arm*(6.+5.*run),0.,0.};
         }
-        // Use captured cycles during forward travel. Give the directional
-        // pose control through backpedals, tight turns and gestures.
-        const double balance=1.-life::smooth(std::abs(turnRate)/5.);
-        capture::locomotion(g,phase,1,reverse?0.:.91*balance*travel*(1.-focus),run);
-        if(focus>0.){
+        capture::locomotion(g,motion,1,recorded,run);
+        g.bones[11].roll-=.84*drop;
+        // Glide the clavicles forward and up before the arms reach the
+        // ends of their swing. Preserve the authored gesture contacts.
+        for(int i=0;i<2;i++){
+            const double lead=(i?1.:-1.)*std::cos(phase+.23)*travel*(reverse?-1.:1.)*(1.-wave);
+            auto& upper=g.bones[3+i];
+            upper.offset.x+=float((.009+.008*run)*lead);
+            upper.offset.z+=float((.004+.004*run)*lead+.0018*breath*(1.-wave));
+            upper.yaw+=(i?1.:-1.)*(2.1+2.9*run)*lead;
+        }
+        if(wave>0.){
             auto blend=[](double& value,double target,double weight){value+=(target-value)*weight;};
             auto& spine=g.bones[11];
             auto& shoulder=g.bones[4];
             auto& elbow=g.bones[8];
-            if(wave>0.){
-                const double beat=2.*pi*(wavePose-.25)/.231;
-                const double ripple=std::sin(beat)*envelope(wavePose,.18,.32,.59,.79);
-                spine.yaw-=6.*wave;
-                spine.roll-=3.*wave;
-                blend(shoulder.pitch,82.+2.*std::sin(beat-.6),wave);
-                blend(shoulder.yaw,13.,wave);
-                blend(shoulder.roll,-32.-4.*ripple,wave);
-                blend(elbow.pitch,94.+4.*ripple,wave);
-                elbow.roll-=20.*ripple*(1.-strike);
-                g.palmTurn=wave*(1.-strike);
-            }
-            if(strike>0.){
-                blend(spine.yaw,9.-28.*drive,strike);
-                blend(spine.pitch,-3.-10.*drive,strike);
-                blend(spine.roll,3.-7.*drive,strike);
-                blend(shoulder.pitch,15.+76.*extend,strike);
-                blend(shoulder.yaw,-12.+31.*extend,strike);
-                blend(shoulder.roll,-19.+14.*extend,strike);
-                blend(elbow.pitch,98.-81.*extend,strike);
-                // The left sleeve is joined to clothing on the source scan.
-                // Keep its counter-swing small to avoid stretching the seam.
-                blend(g.bones[3].pitch,7.-14.*drive,strike);
-                blend(g.bones[7].pitch,31.,strike);
-                g.handCurl=envelope(punchPhase,.015,.205,.61,.94);
-                g.attention=.76*strike;
-            }
-            blend(g.lookYaw,limit(angle(aimYaw-yaw)*life::degrees-twist-spine.yaw,-43.,43.),focus);
-            blend(g.lookPitch,-.78*spine.pitch-6.*envelope(wavePose,.09,.20,.22,.36)*(1.-strike),focus);
+            const double beat=2.*pi*(greetPhase-.25)/.231;
+            const double ripple=std::sin(beat)*envelope(greetPhase,.18,.32,.59,.79);
+            spine.yaw-=6.*wave;
+            spine.roll-=3.*wave;
+            blend(shoulder.pitch,82.+2.*std::sin(beat-.6),wave);
+            blend(shoulder.yaw,13.,wave);
+            blend(shoulder.roll,-32.-4.*ripple,wave);
+            blend(elbow.pitch,94.+4.*ripple,wave);
+            elbow.roll-=20.*ripple;
+            g.palmTurn=wave;
+            blend(g.lookYaw,limit(angle(aimYaw-yaw)*life::degrees-twist-spine.yaw,-43.,43.),wave);
+            blend(g.lookPitch,-.78*spine.pitch-6.*envelope(greetPhase,.09,.20,.22,.36),wave);
         }
         ready=true;
         return g;

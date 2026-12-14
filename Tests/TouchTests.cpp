@@ -5,9 +5,40 @@
 using namespace bw;
 
 int main(){
-    for(double aspect:{1.,4./3.,16./9.,2.19,2.5}){
+    {
         TouchDrive pad;
-        Finger f[5]{};
+        Finger taps[5]={{.435,.099,true}};
+        assert(pad.update(taps,2.17,false,true).benchmark);
+        assert(!pad.update(taps,2.17,false,true).benchmark);
+        taps[0].down=false;
+        pad.update(taps,2.17,false,true);
+        taps[0].down=true;
+        assert(!pad.update(taps,2.17,false,false).benchmark);
+        // The AirPlay controller has no benchmark or quality buttons.
+        pad={};
+        taps[1]={MenuLayout::exit,MenuLayout::y,true};
+        auto external=pad.update(taps,2.17,false,true,false,false,false);
+        assert(!external.benchmark && !external.quality && !pad.tapped);
+        pad={};
+        taps[0]={};
+        assert(pad.update(taps,2.17,false,true).quality && pad.tapped);
+        // The old center of the thumb arc is now open camera space.
+        pad={};
+        taps[1]={.93-.143/2.17,.751,true};
+        auto look=pad.update(taps,2.17,true);
+        assert(look.panning && !look.vehicle && !look.talk && !pad.tapped);
+    }
+    for(double aspect:{1.,4./3.,16./9.,2.19,2.5}){
+        const MenuLayout menu(aspect);
+        assert(menu.hitHeight*320>=44 && menu.width*aspect*320>40);
+        assert(menu.width<menu.exit-menu.street && menu.reset-menu.width*.5>.06);
+        assert(menu.contains(menu.reset,.133,.11) && !menu.contains(menu.reset,.133,.18));
+        TouchDrive pad;
+        Finger f[5]={{menu.exit,menu.y,true},{menu.street,menu.y,true}};
+        auto hidden=pad.update(f,aspect,false,false,false,false);
+        assert(!hidden.vehicle && !hidden.portrait && !pad.tapped && hidden.panning);
+        f[0]=f[1]={};
+        pad.update(f,aspect);
         auto sample=[&](){
             TouchInput cmd=pad.update(f,aspect);
             for(const Stick* s:{&pad.left,&pad.right}){
@@ -74,7 +105,8 @@ int main(){
         f[3]={};
         sample();
         f[3]={.1,.11,true};
-        assert(sample().reset && !sample().reset);
+        assert(sample().reset && pad.tapped);
+        assert(!sample().reset && !pad.tapped);
         for(auto& p:f) p={};
         a=sample();
         assert(!pad.left.active && !pad.right.active && !a.reset && !a.option);
@@ -85,7 +117,7 @@ int main(){
         assert(a.portrait && a.vehicle && !a.reset && !a.option);
         assert(!sample().vehicle);
         f[2]={};f[1]={};
-        f[0]={.2,.72,true};f[4]={.78,.66,true};
+        f[0]={.2,.72,true};f[4]={.74,.51,true};
         auto walk=[&](){return pad.update(f,aspect,true);};
         assert(walk().forward==0);
         f[0].y-=.66*r;
@@ -106,6 +138,8 @@ int main(){
         // Panning over an action never fires it. A third finger can
         // independently tap actions without changing a sprint or the camera.
         WalkLayout layout(aspect);
+        static_assert(sizeof(layout.buttons)/sizeof(WalkButton)==2);
+        assert(layout.buttons[0].key==WalkKey::Talk && layout.buttons[1].key==WalkKey::Vehicle);
         for(const auto& button:layout.buttons){
             assert(button.x-button.radius/aspect>.60 && button.x+button.radius/aspect<.93);
             assert(button.y+button.radius<.90 && button.y-button.radius>.4);
@@ -122,18 +156,18 @@ int main(){
             assert(lines>5);
             f[4]={button.x,button.y,true};
             a=walk();
-            assert(a.panning && a.run && !a.talk && !a.punch && !a.vehicle && !pad.tapped);
+            assert(a.panning && a.run && !a.talk && !a.vehicle && !pad.tapped);
             f[1]=f[4];
             f[1].x+=.94*button.radius/aspect;
             a=walk();
             assert(a.panning && a.run && !a.panYaw && !a.panPitch && pad.tapped);
-            assert(a.punch==(button.key==WalkKey::Punch) && a.talk==(button.key==WalkKey::Talk));
+            assert(a.talk==(button.key==WalkKey::Talk));
             assert(a.vehicle==(button.key==WalkKey::Vehicle));
             assert(pad.heldActions==unsigned(button.key));
             f[1]={.867,.1,true}; // drifting off an action doesn't fire replay
             f[2]=f[4]; // auxiliary tap while held cannot retrigger
             a=walk();
-            assert(!a.punch && !a.talk && !a.vehicle && !a.option && !pad.tapped);
+            assert(!a.talk && !a.vehicle && !a.option && !pad.tapped);
             f[1]={};f[2]={};walk();
             assert(!pad.heldActions);
         }
@@ -141,12 +175,12 @@ int main(){
         a=walk();
         assert(a.panning && !a.vehicle); // legacy exit position is open look space
         f[1]={};walk();
-        const auto& punch=layout.buttons[0];
-        f[1]={punch.x,punch.y,true};
-        assert(walk().punch);
+        const auto& talk=layout.buttons[0];
+        f[1]={talk.x,talk.y,true};
+        assert(walk().talk);
         f[1]={.61,.49,true};
         a=walk();
-        assert(!a.panning && !a.punch && !a.vehicle && !a.talk);
+        assert(!a.panning && !a.vehicle && !a.talk);
         pad.release();
         a=sample();
         assert(!a.steer && !a.pedal && !pad.right.active && !pad.left.active && !pad.heldActions);

@@ -1,11 +1,13 @@
 #pragma once
 #include "Bodywork.h"
+#include "Touring.h"
 #include "Crush.h"
 #include "KismetProceduralMeshLibrary.h"
 #include "StaticMeshResources.h"
 
-// Intact vehicles share the stock meshes. Allocate replacement sections only
-// after a dent. Always rebuild from the pristine car, never compound the warp.
+// The tinted coupe needs its own body section even at rest. The headlamp
+// covers still share the original mesh until the first impact. Rebuild from
+// the pristine car, never compound the warp.
 struct FBWBody {
     UStaticMeshComponent *Shell,*Lens;
     UProceduralMeshComponent *Tail;
@@ -15,6 +17,9 @@ struct FBWBody {
     UProceduralMeshComponent* Scars=nullptr;
     FBWBody(UStaticMeshComponent* S,UStaticMeshComponent* L,UProceduralMeshComponent* T,const bw::Mesh& Lights)
         :Shell(S),Lens(L),Tail(T),Diodes(Lights){}
+    UMaterialInstanceDynamic *Glazing=nullptr,*Coat=nullptr;
+    bool Glazed=false;
+    int GlassTriangles=0;
     int Revision=0;
     void Update(const double* D,const bw::PanelDamage& Map){
         double Peak=0,Delta=0;
@@ -31,7 +36,7 @@ struct FBWBody {
             auto* Source=k?Lens:Shell;
             UStaticMesh* Mesh=Source->GetStaticMesh();
             auto*& Part=Bent[k];
-            if(!Peak){
+            if(!Peak && (k || !Glazing)){
                 Source->SetVisibility(true);
                 if(Part){Part->DestroyComponent();Part=nullptr;}
                 continue;
@@ -58,7 +63,49 @@ struct FBWBody {
                 TArray<int32> Faces;
                 TArray<FProcMeshTangent> T;
                 UKismetProceduralMeshLibrary::GetSectionFromStaticMesh(Mesh,0,s,P,Faces,N,UV,T);
-                for(int i=0;i<P.Num();i++){
+                auto* Material=Source->GetMaterial(LOD.Sections[s].MaterialIndex);
+                TArray<int32> Panes;
+                TArray<FVector2D> Surface;
+                if(!k && Glazing && !Peak)
+                    UE_LOG(LogTemp,Display,TEXT("Breakwater coupe section %d triangles %d coat %d"),s,Faces.Num()/3,Material==Coat);
+                if(!k && Glazing && Material==Coat){
+                    // UV0 comes from FBX. Check both importer conventions,
+                    // then split only a complete set of matching islands.
+                    for(bool Flip:{true,false}){
+                        TArray<int32> Opaque;
+                        Opaque.Reserve(Faces.Num());
+                        bw::touring::Coverage Area;
+                        Panes.Reset();
+                        Surface.Reset();
+                        for(int i=0;i<Faces.Num();i+=3){
+                            const int A=Faces[i],B=Faces[i+1],C=Faces[i+2];
+                            const FVector Pos=(P[A]+P[B]+P[C])/3.;
+                            const FVector2D At=(UV[A]+UV[B]+UV[C])/3.;
+                            const auto Window=bw::touring::pane(At.X,Flip?1.-At.Y:At.Y,Pos.X,Pos.Y,Pos.Z);
+                            if(Window==bw::touring::Metal){
+                                Opaque.Append(Faces.GetData()+i,3);
+                                continue;
+                            }
+                            Area.add(Window,Pos.Y,.5*FVector::CrossProduct(P[B]-P[A],P[C]-P[A]).Size());
+                            for(int J:{A,B,C}){
+                                Panes.Add(J);
+                                Surface.Emplace(double(Window),P[J].Z*.01);
+                            }
+                        }
+                        if(!Peak)UE_LOG(LogTemp,Display,TEXT("Breakwater coupe UV flip %d panes %d area cm2 front %.0f left %.0f right %.0f rear %.0f"),
+                            Flip,Panes.Num()/3,Area.front,Area.left,Area.right,Area.rear);
+                        if(Area.complete()){
+                            // Retain rubber seal triangles even if a corner
+                            // shares its vertex with a window.
+                            Faces=MoveTemp(Opaque);
+                            GlassTriangles=Panes.Num()/3;
+                            break;
+                        }
+                        Panes.Reset();
+                    }
+                    Glazed=!Panes.IsEmpty();
+                }
+                if(Peak)for(int i=0;i<P.Num();i++){
                     const auto Rest=P[i],BentPoint=Bend(Rest);
                     if(!Rest.Equals(BentPoint,.001)){
                         const auto B=FVector::CrossProduct(N[i],T[i].TangentX);
@@ -69,8 +116,20 @@ struct FBWBody {
                     }
                     P[i]=BentPoint;
                 }
+                if(!Panes.IsEmpty()){
+                    TArray<FVector> Points,Normals;
+                    TArray<int32> Indices;
+                    for(int I:Panes){
+                        Indices.Add(Points.Num());
+                        Points.Add(P[I]);
+                        Normals.Add(N[I]);
+                    }
+                    const int Extra=LOD.Sections.Num();
+                    Part->CreateMeshSection(Extra,Points,Indices,Normals,Surface,{},{},false);
+                    Part->SetMaterial(Extra,Glazing);
+                }
                 Part->CreateMeshSection(s,P,Faces,N,UV,{},T,false);
-                Part->SetMaterial(s,Source->GetMaterial(LOD.Sections[s].MaterialIndex));
+                Part->SetMaterial(s,Material);
             }
             Source->SetVisibility(false);
         }

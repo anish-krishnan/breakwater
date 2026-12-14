@@ -68,7 +68,7 @@ int main(){
     auto run=poll(true);
     assert(run.run && run.forward>.99 && run.panYaw>.48 && run.panning && !poll(true).panYaw);
     const WalkLayout layout(aspect);
-    const auto& vehicle=layout.buttons[2];
+    const auto& vehicle=layout.buttons[1];
     input.end(2,true); input.begin(4,vehicle.x,vehicle.y);
     assert(!poll(true).vehicle);
     assert(poll(true).vehicle);
@@ -81,7 +81,7 @@ int main(){
         poll(true);assert(!touch.tapped);
         input.begin(9,b.x,b.y);input.move(9,.1,.1);input.end(9,false);
         const auto edge=poll(true);
-        assert(edge.punch==(b.key==WalkKey::Punch) && edge.talk==(b.key==WalkKey::Talk));
+        assert(edge.talk==(b.key==WalkKey::Talk));
         assert(edge.vehicle==(b.key==WalkKey::Vehicle) && !edge.reset && !edge.panning);
         poll(true);assert(!touch.tapped && !touch.heldActions);
     }

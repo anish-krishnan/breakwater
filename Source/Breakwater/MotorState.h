@@ -12,7 +12,6 @@ struct MotorState {
     double hit=0.,metal=0.,chips=0.,mode=0.,velocity=0.,tick=0.,rattle=0.;
     double rough=0.,scuff=0.,pebble=0.,body=0.,contactLevel=0.;
     double carGain=1.,distanceGain=1.,heel=0.,sole=0.,toe=0.,footLow=0.,footVelocity=0.;
-    double swish=0.,thud=0.,resonance=0.,slope=0.;
     bool shifting=false;
 };
 }

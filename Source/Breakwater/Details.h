@@ -8,6 +8,7 @@ struct FBWFootprints {
     TArray<FVector> Vertices;
     TArray<FColor> Colors;
     TArray<int32> Index;
+    int FleetSize=0;
     static constexpr int Sectors=12;
     explicit FBWFootprints(AActor* Port,UMaterialInterface* Contact){
         Layer=NewObject<UProceduralMeshComponent>(Port);
@@ -17,7 +18,7 @@ struct FBWFootprints {
         Layer->SetMaterial(0,Contact);
         Layer->RegisterComponent();
     }
-    void Spot(bw::Pose P,double Z,double Length,double Width,double Opacity){
+    void Spot(bw::Pose P,double Z,double Length,double Width,double Opacity,bool shoe=false){
         int32 K=Vertices.Num();
         Vertices.Emplace(P.x*100.,P.y*100.,Z*100.+1.35);
         Colors.Emplace(0,0,0,uint8(Opacity*255));
@@ -25,10 +26,22 @@ struct FBWFootprints {
         for(int j=0;j<Sectors;++j){
             double angle=2*bw::pi*j/Sectors;
             double X=Length*std::cos(angle),Y=Width*std::sin(angle);
+            // Taper the heel and keep a broader toe.
+            if(shoe)Y*=.88+.18*std::cos(angle);
             Vertices.Emplace((P.x+X*C-Y*S)*100,(P.y+X*S+Y*C)*100,Z*100.+1.35);
             Colors.Emplace(0,0,0,0);
         }
-        if(!Layer->GetNumSections())for(int j=0;j<Sectors;j++)Index.Append({K,K+1+(j+1)%Sectors,K+1+j});
+        // A dark inner sole and a soft penumbra share the same batch.
+        if(shoe)for(int j=0;j<Sectors;++j){
+            const FVector Inner=Vertices[K]+(Vertices[K+1+j]-Vertices[K])*.48;
+            Vertices.Add(Inner);
+            Colors.Emplace(0,0,0,uint8(Opacity*202));
+        }
+        if(!Layer->GetNumSections())for(int j=0;j<Sectors;++j){
+            const int32 A=K+1+j,B=K+1+(j+1)%Sectors;
+            if(!shoe)Index.Append({K,B,A});
+            else Index.Append({K,B+Sectors,A+Sectors,A+Sectors,B+Sectors,B,A+Sectors,B,A});
+        }
     }
     // Batch all underbodies in one draw. Project each sample onto the
     // surface beneath it so a tire on a curb casts onto the raised paving.
@@ -56,13 +69,33 @@ struct FBWFootprints {
         }
     }
     void Refresh(const bw::Drive& Sim,const TArray<FVector>& Guests,const bw::PlayerGait& Driver){
+        // The classic replay has a smaller cast. Rebuild the shared index
+        // buffer only when switching populations, never during a car swap.
+        if(FleetSize!=Sim.activeTraffic()){
+            FleetSize=Sim.activeTraffic();
+            Layer->ClearAllMeshSections();
+            Index.Reset();
+        }
         Vertices.Reset();Colors.Reset();
         Underbody(Sim.car,!Sim.vehicleId(0));
-        for(int i=0;i<6;++i)Underbody(Sim.trafficPose(i),!Sim.vehicleId(i+1));
-        for(int i=0;i<16;i++){
+        for(int i=0;i<FleetSize;++i)Underbody(Sim.trafficPose(i),!Sim.vehicleId(i+1));
+        const auto Eye=bw::physics::at(Sim.parked?Sim.driver:Sim.car);
+        const int Walkers=Sim.fullDistrict()?bw::Drive::walkerTotal:bw::Drive::replayWalkers;
+        for(int i=0;i<Walkers;i++){
+            // Avoid a second IK pass for distant walkers. Keep the same
+            // number of spots as a close pose for stable mesh topology.
+            const auto Root=Sim.personPose(i);
+            const auto Delta=bw::physics::at(Root)-Eye;
+            if(Delta.dot(Delta)>45.*45.){
+                const double Ground=Sim.personGround(i);
+                Spot(Root,Ground,.43,.235,.48);
+                if(bw::walkerLook(i)==3)Spot(Root,Ground,0.,0.,0.);
+                for(int k=0;k<2;k++)Spot(Root,Ground,0.,0.,0.,true);
+                continue;
+            }
             const auto G=bw::personGait(Sim,i);
             const double fall=Sim.people[i].fall;
-            Spot(G.root,G.ground,.54,.38,.67*fall*fall);
+            Spot(G.root,G.ground,.54,.38,.17+.50*fall*fall);
             // Keep the batch index count constant when the wrist lifts.
             if(bw::walkerLook(i)==3){
                 const auto Hand=G.plant?bw::plantedPalm(G):bw::V(G.root.x,G.root.y,1.);
@@ -74,16 +107,20 @@ struct FBWFootprints {
                 const auto Foot=bw::personFoot(G,k);
                 bw::Pose Q{Foot.x,Foot.y,G.root.yaw};
                 const double Z=G.ground;
-                Spot(Q,Z,.29,.134,.60*bw::limit(1.-(Foot.z-Z)*10,.19,1.));
+                const double Lift=bw::limit((Foot.z-Z)*6.,0.,1.);
+                Spot(Q,Z,.24+.10*Lift,.105+.066*Lift,.64*(1.-.89*Lift),true);
             }
         }
         // Fixed topology, including the dismounted motorist pool.
-        for(int i=16;i<bw::Drive::maxPeople;i++){
-            const bool Active=i<Sim.peopleCount();
-            const auto G=Active?bw::personGait(Sim,i):bw::Gait{};
+        for(int i=bw::Drive::walkerTotal;i<bw::Drive::maxPeople;i++){
+            if(i>=Sim.peopleCount()){
+                for(int k=0;k<2;k++)Spot({},0.,0.,0.,0.);
+                continue;
+            }
+            const auto G=bw::personGait(Sim,i);
             for(int k=0;k<2;k++){
                 const auto Sole=bw::personFoot(G,k);
-                Spot({Sole.x,Sole.y,G.root.yaw},G.ground,.28,.13,Active?.55:0.);
+                Spot({Sole.x,Sole.y,G.root.yaw},G.ground,.28,.13,.55);
             }
         }
         // Keep both shoe slots in the batch even while seated. The contact
@@ -93,7 +130,7 @@ struct FBWFootprints {
             const auto Z=bw::OnFoot::floorAt(P);
             const double Lift=bw::limit(Sole.lift*7.,0.,1.);
             Spot({P.x,P.y,Sole.yaw},Z,.255+.065*Lift,.123+.05*Lift,
-                 Sim.parked?.64*(1.-Lift):0.);
+                 Sim.parked?.64*(1.-Lift):0.,true);
         }
         for(const auto& G:Guests)Spot({G.X,G.Y,0},G.Z,.46,.46,.49);
         for(size_t i=0;i<bw::streetObjects().size();++i){
@@ -139,10 +176,10 @@ struct FBWTraffic {
         }
         for(const auto& V:M.data)Surface.Rest.Add(V.pos);
     }
-    FBWTraffic(AActor* Car,int Style,bw::RGB Tint,UMaterialInterface* Mat,UMaterialInterface* Finish,UMaterialInterface* Glass){
+    FBWTraffic(AActor* Car,int Style,bw::RGB Tint,UMaterialInterface* Mat,UMaterialInterface* Finish,UMaterialInterface* Glass,bool Taxi=false,bool Surf=false){
         bw::Mesh Shell,Panes,Lights,Paint,Trim,Driver;
         Tall=Style==1;
-        bw::commuter(Style,Tint,Shell,Panes,Lights,&Driver);
+        bw::commuter(Style,Tint,Shell,Panes,Lights,&Driver,Taxi,Surf);
         for(const auto& V:Shell.data){
             bool Coated=V.rgb==Tint || V.rgb==0xb6c0c5 || V.rgb==0x58646f;
             (Coated?Paint:Trim).data.push_back(V);

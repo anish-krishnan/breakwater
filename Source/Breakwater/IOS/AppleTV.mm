@@ -20,7 +20,7 @@ struct Feedback {
     bool replay=false,walking=false,exitCar=false,enterCar=false;
     int portrait=-1,mph=0;
     bool sliding=false,driftReady=false,panning=false;
-    bool steal=false,talk=false,punch=false,running=false;
+    bool steal=false,talk=false,running=false;
     unsigned heldActions=0;
     bool operator==(const Feedback& rhs) const {
         auto same=[](const bw::Stick& a,const bw::Stick& b){
@@ -30,7 +30,7 @@ struct Feedback {
         return replay==rhs.replay && walking==rhs.walking && portrait==rhs.portrait &&
             exitCar==rhs.exitCar && enterCar==rhs.enterCar && mph==rhs.mph &&
             sliding==rhs.sliding && driftReady==rhs.driftReady && panning==rhs.panning &&
-            steal==rhs.steal && talk==rhs.talk && punch==rhs.punch &&
+            steal==rhs.steal && talk==rhs.talk &&
             running==rhs.running && heldActions==rhs.heldActions &&
             radius==rhs.radius && same(left,rhs.left) && same(right,rhs.right);
     }
@@ -119,21 +119,43 @@ CGFloat externalScale(UIWindow* window){
         const CGSize s=[label sizeWithAttributes:attrs];
         [label drawAtPoint:CGPointMake(x-s.width*.5,y-s.height*.5) withAttributes:attrs];
     };
-    auto button=[&](CGFloat x,NSString* label){
+    if(w<=0 || h<=0)return;
+    using Menu=bw::MenuLayout;
+    const Menu menu(w/h);
+    auto button=[&](CGFloat fraction,NSString* label,NSString* symbol){
+        const CGFloat x=fraction*w,y=h*Menu::y,bw=menu.width*w,bh=menu.height*h;
+        UIBezierPath* pill=[UIBezierPath bezierPathWithRoundedRect:CGRectMake(x-bw*.5,y-bh*.5,bw,bh)
+                                                     cornerRadius:bh*.5];
         [surface setFill];
-        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(x*w-57*k,h*.099-21*k,114*k,42*k)
-                                    cornerRadius:12*k] fill];
-        text(label,x*w,h*.099,13,white);
+        [pill fill];
+        [[white colorWithAlphaComponent:.26] setStroke];
+        pill.lineWidth=k;
+        [pill stroke];
+        UIImageSymbolConfiguration* config=[UIImageSymbolConfiguration configurationWithPointSize:14*k
+            weight:UIImageSymbolWeightSemibold];
+        UIImage* image=[[UIImage systemImageNamed:symbol withConfiguration:config]
+            imageWithTintColor:accent renderingMode:UIImageRenderingModeAlwaysOriginal];
+        const CGFloat gap=image?6*k:0;
+        const CGFloat width=[label sizeWithAttributes:@{NSFontAttributeName:
+            [UIFont monospacedDigitSystemFontOfSize:12*k weight:UIFontWeightSemibold]}].width;
+        [image drawAtPoint:CGPointMake(x-(width+gap+image.size.width)*.5,y-image.size.height*.5)];
+        text(label,x+(image.size.width+gap)*.5,y,12,white);
     };
     if(!state.replay){
-        button(.133,state.portrait>=0 ? @"DRIVE" : @"RESET");
-        if(state.portrait>=0)button(.38,state.portrait==7 ? @"DRIVE" : @"NEXT");
-        else if(!state.walking && state.exitCar){
-            button(.38,@"STREET");
-            button(.62,@"EXIT CAR");
+        if(state.portrait>=0){
+            button(Menu::reset,@"Drive",@"steeringwheel");
+            if(state.portrait==7)button(Menu::street,@"Drive",@"steeringwheel");
+            else button(Menu::street,@"Next",@"forward.end");
+        }else{
+            button(Menu::reset,@"Reset",@"arrow.counterclockwise");
+            if(!state.walking && state.exitCar){
+                button(Menu::street,@"Street",@"camera");
+                button(Menu::exit,@"Exit car",@"rectangle.portrait.and.arrow.right");
+            }
         }
     }
-    button(.867,state.replay ? @"DRIVE" : @"REPLAY");
+    if(state.replay)button(Menu::replay,@"Drive",@"steeringwheel");
+    else button(Menu::replay,@"Replay",@"play.fill");
     // Report the drawable the engine actually allocated, independent of
     // the television's marketing resolution or AirPlay transport quality.
     CAMetalLayer* layer=(CAMetalLayer*)[IOSAppDelegate GetDelegate].IOSView.layer;
@@ -183,10 +205,10 @@ CGFloat externalScale(UIWindow* window){
     if(state.walking && w>0 && h>0){
         const bw::WalkLayout layout(w/h);
         for(const auto& key:layout.buttons){
-            const bool punch=key.key==bw::WalkKey::Punch,talk=key.key==bw::WalkKey::Talk;
-            const bool available=punch?state.punch:talk?state.talk:state.enterCar;
+            const bool talk=key.key==bw::WalkKey::Talk;
+            const bool available=talk?state.talk:state.enterCar;
             const bool pressed=(state.heldActions&unsigned(key.key))!=0;
-            NSString* label=punch?@"PUNCH":talk?@"TALK":state.steal?@"STEAL":@"ENTER";
+            NSString* label=talk?@"TALK":state.steal?@"STEAL":@"ENTER";
             const double x=w*key.x,y=h*key.y,r=h*key.radius;
             UIBezierPath* rim=circle(x,y,r);
             [(pressed?accent:surface) setFill];
@@ -195,7 +217,7 @@ CGFloat externalScale(UIWindow* window){
             rim.lineWidth=(available?2.5:1.25)*k;
             [rim stroke];
             if(pressed)[circle(x,y,r+4*k) stroke];
-            UIColor* ink=pressed?surface:available || punch?white:dim;
+            UIColor* ink=pressed?surface:available?white:dim;
             [ink setStroke];
             UIBezierPath* icon=[UIBezierPath bezierPath];
             icon.lineCapStyle=kCGLineCapRound;
@@ -514,7 +536,7 @@ bool read(Finger (&fingers)[5],double& aspect){
     return input.active;
 }
 void show(const TouchDrive& pads,bool replay,int portrait,bool onFoot,bool canExit,bool canEnter,int mph,
-          bool canSteal,bool canTalk,bool canPunch){
+          bool canSteal,bool canTalk){
     // Acknowledge each new action once, on the phone, including when the
     // game view is on the external screen. Never vibrate on a held contact.
     if(pads.tapped)dispatch_async(dispatch_get_main_queue(),^{
@@ -524,7 +546,7 @@ void show(const TouchDrive& pads,bool replay,int portrait,bool onFoot,bool canEx
     std::lock_guard<std::mutex> lock(inputLock);
     if(!input.active)return;
     const Feedback next{pads.left,pads.right,pads.radius,replay,onFoot,canExit,canEnter,portrait,mph,
-                        pads.sliding,pads.driftReady,pads.panning,canSteal,canTalk,canPunch,pads.running,pads.heldActions};
+                        pads.sliding,pads.driftReady,pads.panning,canSteal,canTalk,pads.running,pads.heldActions};
     if(feedback==next)return;
     feedback=next;
     if(paintQueued)return;

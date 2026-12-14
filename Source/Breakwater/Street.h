@@ -173,6 +173,10 @@ inline std::vector<int> patronLooks(){
 }
 inline bool approach(Pose p){return p.y<-105. && driveway(p.x);}
 inline void coconut(Mesh&,Mesh&,double,double,int);
+namespace promenade {
+    inline void fittings(Mesh&);
+    inline void bench(Mesh&,double,int);
+}
 inline Mesh street(bool includePavement=true, bool includeWater=true,Mesh* bark=nullptr,Mesh* leaves=nullptr){
     Mesh m;
     m.box({60,-50,-.72},224,120,1.3,0x827969);
@@ -245,11 +249,9 @@ inline Mesh street(bool includePavement=true, bool includeWater=true,Mesh* bark=
             m.box({x+dx,8.57,.4},.092,.52,.59,dark);
             m.box({x+dx,8.82,.76},.072,.084,.69,dark);
         }
-        for(int k=0;k<4;k++){
-            m.box({x,8.35+.14*k,.676},2.23,.115,.052,0x80523a);
-            m.box({x,8.825,.755+.108*k},2.23,.077,.085,0x976447);
-        }
+        promenade::bench(m,x,i);
     }
+    promenade::fittings(m);
     auto palm=[&](double x,double y,int j){coconut(bark?*bark:m,leaves?*leaves:m,x,y,j);};
     for(int j=-1;j<7;j++){
         double x=j*21+8;
@@ -306,3 +308,4 @@ inline Mesh street(bool includePavement=true, bool includeWater=true,Mesh* bark=
 }
 
 #include "Canopy.h"
+#include "Promenade.h"

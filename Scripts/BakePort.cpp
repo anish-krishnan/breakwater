@@ -2,6 +2,7 @@
 // All wrapping, geometry and normals come from the game in metre coordinates.
 #include "PortLight.h"
 #include "LightProbes.h"
+#include "SolarVisibility.h"
 #include "FacadeDetail.h"
 #include "Runoff.h"
 #include <array>
@@ -71,13 +72,14 @@ struct Ray{
         auto reciprocal=[](float x){return 1.f/(std::abs(x)>1.e-9f?x:1.e-9f);};
         inv={reciprocal(d.x),reciprocal(d.y),reciprocal(d.z)};
     }
-    void trace(int j=0){
+    template<bool any=false> void trace(int j=0){
         auto& n=tree[j];
         if(!n.visible(origin,inv,dist))return;
         if(n.left>=0){
             bool swap=axis(dir,n.split)<0;
-            trace(swap?n.right:n.left);
-            trace(swap?n.left:n.right);
+            trace<any>(swap?n.right:n.left);
+            if(any && index>=0)return;
+            trace<any>(swap?n.left:n.right);
             return;
         }
         for(int k=n.start;k<n.end;k++){
@@ -87,12 +89,15 @@ struct Ray{
             if(std::abs(det)<1.e-8f)continue;
             V delta=origin-t.p;
             float u=dot(delta,p)/det;
-            if(u<0||u>1)continue;
+            // Both triangles can round just outside their shared diagonal.
+            // Allow a small barycentric overlap to close those light leaks.
+            constexpr float edge=1.e-6f;
+            if(u< -edge || u>1+edge)continue;
             V q=delta.cross(t.a);
             float v=dot(dir,q)/det;
-            if(v<0||v+u>1)continue;
+            if(v< -edge || v+u>1+edge)continue;
             float d=dot(t.b,q)/det;
-            if(d>.004f&&d<dist){dist=d;index=k;}
+            if(d>.004f&&d<dist){dist=d;index=k;if(any)return;}
         }
     }
 };
@@ -206,40 +211,94 @@ V environment(V d){
     return V(.86,.90,.96)+V(-.12,.09,.36)*sky
            +V(-.27,-.37,-.49)*ground+V(.83,.37,.075)*(lobe*lobe);
 }
-V blockedLight(const Ray& ray,V sky,float range){
-    V p=ray.origin,d=ray.dir;
-    const auto& t=faces[ray.index];
-    V normal=t.a.cross(t.b).unit();
-    if(dot(normal,d)>0)normal=normal*(-1.);
-    V albedo=color(t.rgb);
-    V returned=V(.21,.235,.28)*(.83+.36*normal.z);
-    // One diffuse bounce from an actually sunlit neighbour. A second
-    // visibility ray prevents warm light coming through roofs and walls.
-    float incidence=dot(normal,sun);
-    if(incidence>.04 && !t.emissive){
-        Ray shadow(p+d*ray.dist+normal*.015,sun,85);
-        shadow.trace();
-        if(shadow.index<0)returned=returned+V(1.1,.76,.44)*incidence;
-    }
-    returned=mul(returned,mul(albedo,albedo));
-    float t0=ray.dist/range;
-    float weight=(1-t0*t0)/(1+1.42f*t0);
-    return (sky-returned)*weight;
+// Secondary paths use a separate low-discrepancy sequence. Reuse the
+// sequence across receivers so adjacent probes do not flicker between hues.
+V cosineSample(int i){
+    const double u=std::fmod(.5+(i+1)*.569840290998,1.);
+    const double angle=2*pi*(i+1)*.754877666247;
+    return {std::sqrt(u)*std::cos(angle),std::sqrt(u)*std::sin(angle),std::sqrt(1.-u)};
 }
-V indirect(V p,V n,const std::vector<V>& basis,float range,float strength){
+V hemisphere(V normal,V sample){
+    V x=normal.cross(std::abs(normal.z)<.9?V(0,0,1):V(1,0,0)).unit();
+    return x*sample.x+normal.cross(x)*sample.y+normal*sample.z;
+}
+float falloff(float distance,float range){
+    float t=distance/range;
+    return (1-t*t)/(1+1.42f*t);
+}
+struct SurfaceHit {
+    V point,normal,albedo;
+    bool emissive;
+    explicit SurfaceHit(const Ray& r){
+        const auto& t=faces[r.index];
+        normal=t.a.cross(t.b).unit();
+        if(dot(normal,r.dir)>0)normal=normal*(-1.);
+        point=r.origin+r.dir*r.dist+normal*.015;
+        V c=color(t.rgb);
+        albedo=mul(c,c);
+        emissive=t.emissive;
+    }
+    float sunlit()const{
+        float incidence=dot(normal,sun);
+        if(incidence<=.04f || emissive)return 0;
+        Ray shadow(point,sun,110);
+        shadow.trace<true>();
+        return shadow.index<0?incidence:0.f;
+    }
+};
+const V sunColor(1.1,.76,.44);
+// One cosine-weighted path per primary sample. A wall in shade can still
+// receive warm light from a sunlit return, or from a fixture around a corner.
+// The fixture grid already estimates direct emission at the receiver.
+V bounce(const SurfaceHit& hit,V sample){
+    constexpr float radius=6.f;
+    V d=hemisphere(hit.normal,sample);
+    V incident=mul(environment(d),V(.22,.235,.26));
+    Ray path(hit.point,d,radius);
+    path.trace();
+    if(path.index>=0){
+        SurfaceHit other(path);
+        V source=other.emissive?other.albedo*1.35:
+            mul(other.albedo,V(.18,.20,.24)*(.83+.36*other.normal.z)+sunColor*other.sunlit());
+        incident=incident+(source-incident)*falloff(path.dist,radius);
+    }
+    return incident;
+}
+V blockedLight(const Ray& ray,V sky,float range,V sample){
+    SurfaceHit hit(ray);
+    // Reserve diffuse transport for real reflectors. Emissive triangles
+    // already contribute through the visibility-tested area light pass.
+    V returned;
+    if(!hit.emissive){
+        V incident=bounce(hit,sample)+sunColor*hit.sunlit();
+        returned=mul(hit.albedo,incident);
+    }
+    return (sky-returned)*falloff(ray.dist,range);
+}
+struct Direction { V primary,secondary; };
+V indirect(V p,V n,const std::vector<Direction>& basis,float range,float strength){
     V x=n.cross(std::abs(n.z)<.9?V(0,0,1):V(1,0,0)).unit(),y=n.cross(x);
     V reference,loss;
-    for(V w:basis){
+    float contact=0;
+    for(auto& path:basis){
+        V w=path.primary;
         V d=x*w.x+y*w.y+n*w.z;
         V sky=environment(d);
         reference=reference+sky;
         Ray ray(p,d,range);
         ray.trace();
         if(ray.index<0)continue;
-        loss=loss+blockedLight(ray,sky,range);
+        loss=loss+blockedLight(ray,sky,range,path.secondary);
+        // Short-range occlusion under lips and between adjacent surfaces.
+        // Emissive fixtures should brighten their own mounts.
+        if(ray.dist<.45f && !faces[ray.index].emissive){
+            const float nearWeight=1.f-ray.dist/.45f;
+            contact+=nearWeight*nearWeight;
+        }
     }
     V blocked(loss.x/reference.x,loss.y/reference.y,loss.z/reference.z);
-    return V(1,1,1)-blocked*strength+practicals(lights,p,n);
+    const float cavity=basis.empty()?1.f:1.f-.24f*contact/basis.size();
+    return (V(1,1,1)-blocked*strength)*cavity+practicals(lights,p,n);
 }
 void bake(const char* label,Mesh& m,int samples,float radiusLimit,float strength){
     std::unordered_map<Key,int,Hash> coords;
@@ -255,10 +314,10 @@ void bake(const char* label,Mesh& m,int samples,float radiusLimit,float strength
         indices.push_back(it->second);
     }
     std::vector<Light> buf(unique.size());
-    std::vector<V> basis;
+    std::vector<Direction> basis;
     for(int k=0;k<samples;k++){
         double a=k*2.3999632297,r=std::sqrt((k+.5)/samples);
-        basis.emplace_back(r*std::cos(a),r*std::sin(a),std::sqrt(1.-r*r));
+        basis.push_back({V(r*std::cos(a),r*std::sin(a),std::sqrt(1.-r*r)),cosineSample(k)});
     }
     parallel(int(unique.size()),[&](int k){
         auto& point=m.data[unique[k]];
@@ -314,7 +373,7 @@ void panorama(bool bay=false){
                 if(dot(n,d)>0)n=n*(-1);
                 const V p=ray.origin+d*ray.dist;
                 Ray shadow(p+n*.018,sun,85);
-                shadow.trace();
+                shadow.trace<true>();
                 double sunlit=shadow.index<0?std::max(0.f,dot(n,sun)):0.;
                 double ambient=.62+.14*n.z;
                 rgb=mul(color(surface.rgb),V(ambient+.62*sunlit,ambient+.52*sunlit,ambient+.35*sunlit+.065));
@@ -334,6 +393,7 @@ void panorama(bool bay=false){
     if(!out)std::abort();
 }
 #include "ActorLight.inl"
+#include "SolarVisibility.inl"
 #include "StreetLight.inl"
 }
 int main(int argc,char** argv){
@@ -361,16 +421,17 @@ int main(int argc,char** argv){
     build(0,int(faces.size()));
     bakeStreet();
     if(roadOnly)return 0;
+    bakeSun();
     gatherLights();
     bakeActors();
     bakeStreet(true);
     printf("Scene: %zu triangles, %zu BVH nodes\n",faces.size(),tree.size());
     panorama();
-    bake("Island",island,36,4.7f,.73f);
+    bake("Island",island,48,4.7f,.73f);
     bake("Stems",stems,22,3.5f,.62f);
     bake("Leaves",leaves,14,2.8f,.54f);
-    bake("Blocks",walls,40,8.5f,.86f);
-    bake("Hardware",hardware,32,7.f,.82f);
+    bake("Blocks",walls,56,8.5f,.86f);
+    bake("Hardware",hardware,44,7.f,.82f);
     bake("Windows",windows,22,3.8f,.68f);
     bake("Coast",coastline,18,18.f,.68f);
     bake("Bays",glasswork,16,14.f,.56f);
