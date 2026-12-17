@@ -11,7 +11,7 @@
         matchHull(a,i+1);
         const auto p=a.pose;
         const XY f=physics::heading(p),normal=physics::normal(physics::at(p));
-        const double dir=i%2?-1.:1.,v=a.velocity.dot(f);
+        const double dir=(!race.active && i%2)?-1.:1.,v=a.velocity.dot(f);
         const double edge=lateral(p.x,p.y);
         const XY right=normal*dir,along={right.y,-right.x};
         const double bend=(std::abs(normal.x*normal.y)>.0001)?-dir/std::max(12.,radius+edge):0.;
@@ -41,8 +41,10 @@
         // preference attached to the vehicle until it leaves the flow.
         constexpr double extraPace[]={10.8,11.6,9.7,12.8,10.4,12.2,11.3,10.9,10.6,12.4};
         static_assert(sizeof(extraPace)/sizeof(extraPace[0])==trafficCount-baseTraffic);
-        const double preferred=i<baseTraffic?(i%2?12.:10.):extraPace[i-baseTraffic];
-        const double headway=i<baseTraffic?.34:.34+.055*((i*7)%5);
+        const double home=race.active?Race::lane(i):2.5;
+        const double preferred=race.active?Race::pace(i,circuit::station(p.x,p.y)):
+            i<baseTraffic?(i%2?12.:10.):extraPace[i-baseTraffic];
+        const double headway=race.active?.16:i<baseTraffic?.34:.34+.055*((i*7)%5);
         double cruise=preferred;
         bool blocked=false;
         auto brakeFor=[&](double gap,double leadSpeed,double margin,double decel){
@@ -66,10 +68,19 @@
             const XY frontAxis=physics::heading(other);
             const double width=physics::extent(frontAxis,n);
             const double tail=physics::extent(frontAxis,tangent);
-            // Move around a parked car when there is room to leave the
-            // opposing lane clear. Keep the offset until
-            // the rear axle has cleared the obstruction.
-            if(player && velocity.dot(velocity)<.16 && std::abs(offset-2.5)<width+1.1 &&
+            // Keep the passing side stable when the player crosses the
+            // centreline. Prefer the nearest clear path to our racing line.
+            if(race.active && player && std::abs(offset-home)<width+1.32 &&
+               ((distance>5. && velocity.dot(tangent)<preferred-1.) ||
+                (distance>-6. && a.passHold))){
+                double side=lane<offset?-1.:1.;
+                if(a.passHold)side=home+a.passOffset<offset?-1.:1.;
+                else if(std::abs(offset+side*(width+1.65))>4.25)side=-side;
+                a.passOffset=limit(offset+side*(width+1.65),-4.25,4.25)-home;
+                a.passHold=.45;
+            }
+            // Free drive leaves the oncoming lane clear when passing.
+            if(!race.active && player && velocity.dot(velocity)<.16 && std::abs(offset-2.5)<width+1.1 &&
                width<1.20 && distance<24. && (distance>12. || (distance>-5.5 && a.passHold))){
                 const double bypass=offset>2.2?offset-width-1.48:offset+width+1.68;
                 if(bypass>=0. && bypass<4.35){
@@ -80,7 +91,7 @@
             if(distance<=0.)return;
             const double eta=limit((distance-4.)/std::max(v,3.),0.,1.3);
             const double future=offset+velocity.dot(n)*eta;
-            const double planned=lane+(2.5+a.passOffset-lane)*limit(eta*.88,0.,1.);
+            const double planned=lane+(home+a.passOffset-lane)*limit(eta*.88,0.,1.);
             if(std::abs(future-planned)>width+1.18 && (distance>8. || std::abs(offset-lane)>width+1.15))return;
             const double lead=std::max(0.,velocity.dot(tangent));
             brakeFor(distance-a.lengthRadius-tail,lead,1.25+headway*std::max(0.,v),4.5);
@@ -117,14 +128,15 @@
                 a.yieldUntil=time+3.;
             if(time<a.yieldUntil){cruise=0.;blocked=true;}
         }else a.yieldUntil=0.;
-        const auto target=along-right*((lane-2.5-a.passOffset)*.21);
+        const auto target=along-right*((lane-home-a.passOffset)*.21);
         const double error=std::atan2(f.cross(target),f.dot(target));
         const double desired=limit(v*bend+error*3.7,-1.2,1.2);
         cruise=std::min(cruise,preferred*limit(1.-.46*std::abs(error),.22,1.));
-        if(a.passHold)cruise=std::min(cruise,8.);
+        if(!race.active && a.passHold)cruise=std::min(cruise,8.);
         // Brake progressively on approach, then hold while waiting. A hard
         // stop uses all available longitudinal traction after pedal take-up.
-        const double request=limit((cruise-v)*(blocked?5.:2.),-9.8*grip,3.8*grip);
+        const double accel=race.active?Race::lineup[i].accel:3.8;
+        const double request=limit((cruise-v)*(blocked?5.:2.),-9.8*grip,accel*grip);
         a.brakeForce=limit(-request,0.,a.brakeForce+step*148.);
         if(a.brakeForce>.7 || (blocked && cruise<.3))a.brakeHold=.27;
         const double speedChange=(std::max(0.,request)-a.brakeForce)*step;

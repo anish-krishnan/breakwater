@@ -60,8 +60,11 @@ inline Cast select(const Drive& d,V eye,V forward,const PhoneQuality& quality,
         ranks[k]=rank;
         const int id=d.vehicleId(slot);
         const double ground=slot?Drive::trafficPlane(p).height:d.elevation;
-        cast.cars[k]={slot,offset,physics::heading(p),ground,d.tallCar(slot)?1.64:id?1.45:1.34,
-                      weight,id?paints[id-1]:0xff531cu,slot?d.trafficBrake(slot-1):playerBrake};
+        const auto* racer=d.race.active && slot?&Drive::Race::lineup[slot-1]:nullptr;
+        const double roof=racer?racer->roof:d.tallCar(slot)?1.64:id?1.45:1.34;
+        const RGB tint=racer?racer->tint:id?paints[id-1]:0xff531cu;
+        cast.cars[k]={slot,offset,physics::heading(p),ground,roof,
+                      weight,tint,slot?d.trafficBrake(slot-1):playerBrake};
     }
     if(!full && !foot.active)return cast;
     auto& w=cast.walker;

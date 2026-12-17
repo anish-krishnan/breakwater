@@ -45,6 +45,9 @@ public:
     bool TalkAvailable=false;
     bw::Encounters Actions;
     bool ReviewTouchHUD=false;
+    bool CanRace()const{
+        return !Drive.race.active && !Drive.demo && !Foot.active && Portrait<0 && FMath::Abs(Drive.speed)<.2;
+    }
     bool Testing()const{return BenchmarkSeconds>0;}
     int SecondsLeft()const{return FMath::Max(0,BenchmarkSeconds-int(Stats.elapsed));}
     FString RunSummary;
@@ -82,6 +85,7 @@ private:
     class UStaticMeshComponent *Wheels[bw::Drive::vehicleCount][4]={};
     class UMaterialInstanceDynamic* Paint=nullptr;
     bool Braking=false;
+    UProceduralMeshComponent* RaceMarks=nullptr;
     UProceduralMeshComponent *Rotor=nullptr, *Pods[24]={};
     class UAudioComponent* MotorAudio=nullptr;
     bw::MotorState Synth;

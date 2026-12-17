@@ -169,7 +169,11 @@ int peopleCount()const{
     if(!crowdEnabled)return 2+std::min(14,walkerCount);
     return fullDistrict()?walkerTotal+formerDrivers:replayWalkers;
 }
-Pose personRoute(int i,double t)const{return i>=walkerTotal?refuge[i-walkerTotal]:i<2 || crowdEnabled?walkRoute(i,t):walkers[i-2];}
+Pose personRoute(int i,double t)const{
+    // Close the crosswalk for the event. Keep its two walkers on the plaza.
+    if(race.active && i<2)return walkRoute(i,std::min(t,4.)-17.*i/walkPace(i));
+    return i>=walkerTotal?refuge[i-walkerTotal]:i<2 || crowdEnabled?walkRoute(i,t):walkers[i-2];
+}
 Pose personPose(int i)const{
     return people[i].active?people[i].pose:personRoute(i,time);
 }

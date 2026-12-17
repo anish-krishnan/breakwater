@@ -52,6 +52,11 @@ struct FBWCockpit {
             const auto& P=Hit.relative;
             FLinearColor Tint=Tints[Hit.id];
             Tint.A=Hit.id?(Hit.tall?1.64f:1.45f):0.f;
+            if(D.race.active && Hit.id){
+                const auto& Spec=bw::Drive::Race::lineup[Hit.id-1];
+                Tint=FLinearColor::FromSRGBColor(FColor(uint8(Spec.tint>>16),uint8(Spec.tint>>8),uint8(Spec.tint)));
+                Tint.A=Spec.roof;
+            }
             const FLinearColor Frame(P.x,P.y,std::cos(P.yaw),std::sin(P.yaw));
             for(auto* Finish:{Body.Coat,Body.Glazing})if(Finish){
                 Finish->SetVectorParameterValue(AxisNames[I],Frame);

@@ -32,6 +32,23 @@ inline Pose route(double dist,double offset=0){
     p.x-=std::sin(p.yaw)*offset; p.y+=std::cos(p.yaw)*offset;
     return p;
 }
+namespace circuit {
+// Inverse of route for both racing and the road surface shaders.
+inline double station(double x,double y){
+    const double a=straight+arc,b=a+side+arc,c=b+straight+arc;
+    if(x>=-30 && x<=150)return y>-50?x+30:b+150-x;
+    if(y>=-78 && y<=-22)return x>60?a-22-y:c+78+y;
+    if(x>150)return y>-22?straight+radius*std::atan2(x-150,y+22)
+                           :a+side+radius*std::atan2(-78-y,x-150);
+    return y<-78?b+straight+radius*std::atan2(-30-x,-78-y)
+                 :c+side+radius*std::atan2(y+22,-30-x);
+}
+inline double unwrap(double s,double origin){
+    return origin+std::remainder(s-origin,length);
+}
+
+} // namespace circuit
+
 // Signed distance from the centreline of the rounded rectangle.
 inline double lateral(double x,double y) {
     double a=std::abs(x-60)-90,b=std::abs(y+50)-28;
@@ -164,6 +181,7 @@ inline bool overlap(const Body& a,const Body& b,XY& axis,XY& point,double& depth
 } // namespace physics
 
 struct Drive {
+    #include "Race.inl"
     Pose car=route(0,2.5);
     double speed=0,steer=0,time=0,travel=0,wheel=0,impact=0;
     // Body frame +X forward, +Y right. Angles in radians, times in seconds.
@@ -192,7 +210,10 @@ struct Drive {
     static constexpr int vehicleCount=trafficCount+1;
     static_assert(vehicleCount<=32,"Vehicle identifiers must fit the ownership and solver masks");
     bool fullDistrict()const{return crowdEnabled && (!demo || showcase);}
-    int activeTraffic()const{return !crowdEnabled?baseTraffic:fullDistrict()?trafficCount:replayTraffic;}
+    int activeTraffic()const{
+        if(race.active)return Race::rivals;
+        return !crowdEnabled?baseTraffic:fullDistrict()?trafficCount:replayTraffic;
+    }
     double damage[vehicleCount][4]={};
     PanelDamage dents[vehicleCount]={};
     Body cars[trafficCount]={};
@@ -216,7 +237,7 @@ struct Drive {
     static constexpr bool tallIdentity(int id){
         return id==1 || id==4 || id==5 || id==8 || id==9 || id==12 || id==13 || id==16;
     }
-    bool tallCar(int slot)const{return tallIdentity(vehicleId(slot));}
+    bool tallCar(int slot)const{return !race.active && tallIdentity(vehicleId(slot));}
     double tireRadius(int slot)const{return wheelRadius*(vehicleId(slot)?.899:1.);}
     void matchHull(Body& a,int slot)const{
         a.lengthRadius=vehicleId(slot)?(tallCar(slot)?2.27:2.30):physics::halfLength;
@@ -561,6 +582,11 @@ struct Drive {
     }
 
     void update(Input in){
+        if(race.finished())return;
+        if(race.lights>0){
+            --race.lights;
+            return;
+        }
         time+=step;
         impact=std::max(0.,impact-3.*step);
         if(demo){
@@ -584,6 +610,10 @@ struct Drive {
             next.y+=(speed*std::sin(next.yaw)+sideways*std::cos(next.yaw))*step*.5;
         }
         contacts(next);
+        if(race.active){
+            race.score(0,car,time);
+            for(int i=0;i<Race::rivals;i++)race.score(i+1,cars[i].pose,time);
+        }
         slip=std::atan2(sideways,std::max(.1,std::abs(speed)));
         travel+=speed*step; wheel+=speed*step/tireRadius(0);
     }

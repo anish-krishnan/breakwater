@@ -8,6 +8,7 @@
 #include "Walkthrough.h"
 #endif
 #include "Street.h"
+#include "RaceMarkings.h"
 #include "Life.h"
 #include "RoadDetail.h"
 #include "Runoff.h"
@@ -524,6 +525,9 @@ void AHarborCar::BeginPlay(){
     Upload(Port,bw::bay(),Tide?Tide:Mat)->SetCastShadow(false);
     UE_LOG(LogTemp,Display,TEXT("Breakwater surfaces water=%s road=%s"),*GetNameSafe(Tide),*GetNameSafe(Asphalt));
     if(Asphalt) BuildRoad(Port,Asphalt);
+    RaceMarks=Upload(Port,bw::raceMarkings(),Mat,0,true);
+    RaceMarks->SetCastShadow(false);
+    RaceMarks->SetVisibility(false);
     auto* Body=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Vehicles/SportsCar/SM_SportsCar.SM_SportsCar"));
     auto* Lenses=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Vehicles/SportsCar/SM_SportsCar_Glass.SM_SportsCar_Glass"));
     auto* Wheel=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Vehicles/SportsCar/SM_SportsCar_Wheel.SM_SportsCar_Wheel"));
@@ -807,8 +811,10 @@ void AHarborCar::Tick(float Seconds){
         TVInput=External;
         BrakeAssist={};
     }
+    const bool Racing=Drive.race.active;
     auto Pad=Touch.update(Fingers,Aspect,Foot.active,Drive.demo,
-        Portrait>=0 || (External?ExitAvailable:FMath::Abs(Drive.speed)<.2),ExitAvailable,!External);
+        !Racing && (Portrait>=0 || (External?ExitAvailable:FMath::Abs(Drive.speed)<.2)),
+        ExitAvailable,!External,CanRace());
 #if PLATFORM_IOS && !UE_BUILD_SHIPPING
     if(Pad.benchmark && !External && Drive.demo && !Testing()){
         BenchmarkSeconds=1200;
@@ -883,6 +889,7 @@ void AHarborCar::Tick(float Seconds){
 #endif
     if((HintTime-=Seconds)<=0)FootHint.Reset();
     const bool Replay=Pad.option || PC->WasInputKeyJustPressed(EKeys::B);
+    const bool StartRace=CanRace() && (Pad.race || PC->WasInputKeyJustPressed(EKeys::F));
 #if PLATFORM_IOS
     if(Pad.quality && Drive.demo && !External && BenchmarkSeconds==0){
         Quality.toggle();
@@ -892,14 +899,16 @@ void AHarborCar::Tick(float Seconds){
 #endif
     const int PriorPortrait=Portrait;
     if(Pad.reset && Portrait>=0){Portrait=-1;}
-    else if(BenchmarkSeconds<=0 && (Replay || Pad.reset || PC->WasInputKeyJustPressed(EKeys::R))){
+    else if(BenchmarkSeconds<=0 && (StartRace || Replay || Pad.reset || PC->WasInputKeyJustPressed(EKeys::R))){
         RunSummary.Reset();
-        Drive.reset(Replay&&!Drive.demo);
+        if(!Replay && (StartRace || Racing))Drive.startRace();
+        else Drive.reset(Replay && !Racing && !Drive.demo);
+        if(PC->PlayerCameraManager)PC->PlayerCameraManager->SetGameCameraCutThisFrame();
         Stats={};Window={};GpuWindow={};LastFrame=0;Timer={};Portrait=-1;ChaseYaw=Lean=Dive=0;
         CameraBoom={};CarView={};DriverMotion={};BrakeAssist={};
         Touch.release();Foot={};Actions={};FootHint.Reset();Input={};
         if(Effects)Effects->Reset();
-    }else if(Vehicle && !Drive.demo && Portrait<0){
+    }else if(!Racing && Vehicle && !Drive.demo && Portrait<0){
         const int Slot=Foot.entrySlot(Drive);
         const bool Stealing=Drive.isTheft(Slot);
         const bool Occupied=Stealing && Drive.hasDriver(Slot);
@@ -923,7 +932,7 @@ void AHarborCar::Tick(float Seconds){
             FootHint=Foot.active?TEXT("Move beside a stopped car"):
                 FMath::Abs(Drive.speed)>.2?TEXT("Stop before exiting"):TEXT("Leave room beside the car");
         }
-    }else if(!Foot.active && (Pad.portrait || PC->WasInputKeyJustPressed(EKeys::C)) && !Drive.demo && FMath::Abs(Drive.speed)<.2)
+    }else if(!Racing && !Foot.active && (Pad.portrait || PC->WasInputKeyJustPressed(EKeys::C)) && !Drive.demo && FMath::Abs(Drive.speed)<.2)
         Portrait=Portrait<0?2:Portrait==7?-1:Portrait+1;
     if(Foot.active)Input={};
     if(FMath::Abs(Input.pedal)>.01 || FMath::Abs(Input.steer)>.01)Portrait=-1;
@@ -1004,11 +1013,13 @@ void AHarborCar::Tick(float Seconds){
     EnterAvailable=DoorSlot>=0;
     StealAvailable=Drive.isTheft(DoorSlot);
     TalkAvailable=Foot.active && bw::Encounters::select(Drive,Foot.pose)>=0;
-    ExitAvailable=!Foot.active && !Drive.demo && Portrait<0 && Foot.canExit(Drive);
+    ExitAvailable=!Drive.race.active && !Foot.active && !Drive.demo && Portrait<0 && Foot.canExit(Drive);
     Touch.sliding=Drive.handbrake>.18 && Drive.speed>5.;
     Touch.driftReady=BrakeAssist.ready(Drive.speed,Input.steer);
-    bw::tv::show(Touch,Drive.demo,Portrait,Foot.active,ExitAvailable,EnterAvailable,int(FMath::Abs(Drive.speed)*2.237),StealAvailable,TalkAvailable);
+    bw::tv::show(Touch,Drive.demo,Portrait,Foot.active,ExitAvailable,EnterAvailable,int(FMath::Abs(Drive.speed)*2.237),StealAvailable,TalkAvailable,CanRace(),Drive.race.active);
+    if(RaceMarks->IsVisible()!=Drive.race.active)RaceMarks->SetVisibility(Drive.race.active);
     Synth.carGain=Foot.active?.58/(1.+.34*std::hypot(Foot.pose.x-Drive.car.x,Foot.pose.y-Drive.car.y)):1.;
+    if(Drive.race.finished())Synth.carGain=0.;
     if(Footprints)Footprints->Refresh(Drive,Places,DriverMotion);
     auto Place=[](USceneComponent* Part,bw::Pose P,double Z){
         Part->SetWorldLocationAndRotation({P.x*100,P.y*100,Z*100},FRotator(0,P.yaw*180/bw::pi,0));
@@ -1217,7 +1228,8 @@ void AHarborCar::Tick(float Seconds){
         Suspension[Id]->SetRelativeLocationAndRotation(FVector(0,0,Player?100.*Drive.ride.heave:0.),
             Player?FRotator(Dive+Drive.ride.pitch,0,Drive.ride.roll-Lean):FRotator::ZeroRotator);
         if(Id){
-            Fleet[Id-1]->Update(Drive.damage[Slot],Drive.dents[Slot],Brake,!Player && Drive.trafficHazard(Slot-1),
+            auto& VehicleBody=Fleet[Id-1]->Select(Drive.race.active?Slot-1:-1);
+            VehicleBody.Update(Drive.damage[Slot],Drive.dents[Slot],Brake,!Player && Drive.trafficHazard(Slot-1),
                 Drive.demo || Drive.hasDriver(Slot),Player && !Drive.parked);
         }else{
             CoupeBody->Update(Drive.damage[Slot],Drive.dents[Slot]);
@@ -1425,7 +1437,7 @@ void AHarborOverlay::DrawHUD(){
             }
             Center(FString::Printf(TEXT("%s  %.0f m"),Slot?TEXT("STEAL CAR"):TEXT("MY CAR"),std::hypot(DX,DY)),X+11*S,Y,1.1,White);
         }
-    }else if(!Close && !Walking){
+    }else if(!Close && !Walking && !D.race.finished()){
         const float Base=H-82*S,X=W*.5f;
         Panel(X,Base+26*S,178*S,52*S,16*S);
         const int MPH=int(FMath::Abs(D.speed)*2.237);
@@ -1443,7 +1455,7 @@ void AHarborOverlay::DrawHUD(){
     }
     using Menu=bw::MenuLayout;
     const Menu Layout(W/H);
-    enum class Icon { None,Reset,Camera,Exit,Play,Next,Drive };
+    enum class Icon { None,Reset,Camera,Exit,Play,Next,Drive,Flag };
     auto Tag=[&](float Fraction,const FString& Caption,Icon Symbol=Icon::None){
         const float X=W*Fraction,Y=H*Menu::y;
         const bool HasIcon=Symbol!=Icon::None;
@@ -1484,6 +1496,11 @@ void AHarborOverlay::DrawHUD(){
         case Icon::Drive:
             Arc(9,0,2*PI);Line(-9,-2,9,-2);Line(0,-2,0,9);
             break;
+        case Icon::Flag:
+            Line(-8,10,-8,-10);
+            for(int Row=0;Row<3;++Row)for(int Col=0;Col<4;++Col)
+                if((Col+Row)%2==0)DrawRect(Accent,CX+(-7+4*Col)*S,Y+(-10+4*Row)*S,4*S,4*S);
+            break;
         case Icon::None:break;
         }
     };
@@ -1492,6 +1509,7 @@ void AHarborOverlay::DrawHUD(){
         Text(FString::Printf(TEXT("REPLAY   %.1f FPS    P95 %d ms"),Car->Stats.frames/FMath::Max(.001,Car->Stats.elapsed),Car->Stats.p95()),W*.065+12*S,H*.099-13*S,.99,White);
         Text(FString::Printf(TEXT("VIEWPORT   %d x %d"),Output.X,Output.Y),W*.065+12*S,H*.099+6*S,.94,White);
     }
+    #include "RaceHUD.inl"
     if(PLATFORM_IOS || Car->ReviewTouchHUD){
     if(bw::tv::connected())return;
 #if PLATFORM_IOS && !UE_BUILD_SHIPPING
@@ -1512,12 +1530,13 @@ void AHarborOverlay::DrawHUD(){
 #endif
     if(D.demo)Tag(Menu::exit,FString::Printf(TEXT("%s   %d%%"),Car->Quality.fast?TEXT("FAST 60"):TEXT("QUALITY 30"),Car->Quality.scale));
     if(!D.demo){
-        Tag(Menu::reset,Close?TEXT("Drive"):TEXT("Reset"),Close?Icon::Drive:Icon::Reset);
+        Tag(Menu::reset,D.race.active?TEXT("Retry"):Close?TEXT("Drive"):TEXT("Reset"),Close?Icon::Drive:Icon::Reset);
+        if(Car->CanRace())Tag(Menu::race,TEXT("Race"),Icon::Flag);
         if(Car->ExitAvailable)Tag(Menu::exit,TEXT("Exit car"),Icon::Exit);
-        if(!Walking && FMath::Abs(D.speed)<.2)
+        if(!D.race.active && !Walking && FMath::Abs(D.speed)<.2)
             Tag(Menu::street,Close?(Car->Portrait==7?TEXT("Drive"):TEXT("Next")):TEXT("Street"),
                 Close?(Car->Portrait==7?Icon::Drive:Icon::Next):Icon::Camera);
-        if(!Close){
+        if(!Close && !D.race.finished()){
             const float R=Car->Touch.radius*H;
             const FLinearColor Pearl(.97,.96,.92,.62);
             auto Ring=[&](float X,float Y,float Radius,float Width,FLinearColor Color){
@@ -1573,12 +1592,13 @@ void AHarborOverlay::DrawHUD(){
                     Center(TEXT("DRAG TO LOOK"),W*.71f,H*.445f,1.04,Pearl);
             }else{
                 Pad(Car->Touch.right,true);
-                if(!Car->Touch.panning && FMath::Abs(D.speed)<.2)
+                if(!D.race.active && !Car->Touch.panning && FMath::Abs(D.speed)<.2)
                     Center(TEXT("DRAG TO LOOK"),W*.5f,H*.73f,1.04,Pearl);
             }
         }
     }
-    Tag(Menu::replay,D.demo?TEXT("Drive"):TEXT("Replay"),D.demo?Icon::Drive:Icon::Play);
+    const bool ReturnToDrive=D.demo || D.race.active;
+    Tag(Menu::replay,ReturnToDrive?TEXT("Drive"):TEXT("Replay"),ReturnToDrive?Icon::Drive:Icon::Play);
     return;
     }
     if(Walking){
@@ -1587,6 +1607,12 @@ void AHarborOverlay::DrawHUD(){
         Tag(.80,TEXT("Q   TALK"));
         return;
     }
+    if(D.race.active){
+        Tag(Menu::reset,TEXT("R   RETRY"));
+        Tag(Menu::replay,TEXT("B   DRIVE"));
+        return;
+    }
+    if(Car->CanRace())Tag(.32,TEXT("F   RACE"),Icon::Flag);
     if(Car->ExitAvailable)Tag(.5,TEXT("E   EXIT CAR"));
     if(!D.demo)Tag(.135,Close?TEXT("C   NEXT"):TEXT("C   STREET"));
     if(!Close)Center(TEXT("S + TURN   DRIFT     DRAG   LOOK     B   REPLAY     R   RESET"),W*.79,H-42*S,1.06,White);

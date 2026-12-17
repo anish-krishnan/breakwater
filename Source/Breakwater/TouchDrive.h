@@ -21,7 +21,7 @@ struct TouchInput {
     double steer=0, pedal=0;
     double forward=0, strafe=0, panYaw=0, panPitch=0;
     bool panning=false, reset=false, option=false, portrait=false, vehicle=false, run=false;
-    bool talk=false, quality=false, benchmark=false;
+    bool talk=false, quality=false, benchmark=false, race=false;
 };
 
 // Both render paths and the input sampler share the same thumb arc. Convert
@@ -69,7 +69,7 @@ struct WalkLayout {
 // Fractions of the landscape viewport. Keep an invisible touch margin
 // above and below the controls, without swallowing drags in the sky.
 struct MenuLayout {
-    static constexpr double y=.099, reset=.133, street=.38, exit=.62, replay=.867, test=.435;
+    static constexpr double y=.099, reset=.133, street=.35, race=.5, exit=.65, replay=.867, test=.435;
     double width,height,hitHeight;
     explicit MenuLayout(double aspect){
         const double scale=std::min(1.,aspect/1.78);
@@ -116,7 +116,7 @@ public:
         left=Stick(.17,.72); right=Stick(.83,.72);
     }
     TouchInput update(const Finger (&f)[5],double aspect,bool walking=false,bool replay=false,
-                      bool showStreet=true,bool showExit=true,bool phoneReplay=true){
+                      bool showStreet=true,bool showExit=true,bool phoneReplay=true,bool showRace=false){
         TouchInput out;
         if(!std::isfinite(aspect) || aspect<=0){
             *this=TouchDrive{};
@@ -148,6 +148,7 @@ public:
             if(replay && phoneReplay && aspect>=1.7 && hit(menu.test)){out.benchmark=tapped=true;continue;}
             if(replay && phoneReplay && hit(menu.exit)){out.quality=tapped=true;continue;}
             if(!replay && hit(menu.reset)){out.reset=tapped=true;continue;}
+            if(!replay && !walking && showRace && hit(menu.race)){out.race=tapped=true;continue;}
             if(!replay && !walking && showStreet && hit(menu.street)){out.portrait=tapped=true;continue;}
             if(!replay && !walking && showExit && hit(menu.exit)){out.vehicle=tapped=true;continue;}
             if(walking && !replay){

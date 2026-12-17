@@ -1,4 +1,4 @@
-#include "Commuter.h"
+#include "Rivals.h"
 #include <cassert>
 #include <cstdio>
 
@@ -106,6 +106,25 @@ void model(int style,bool taxi=false,bool surf=false){
 }
 
 int main(){
+    for(int i=0;i<Drive::Race::rivals;i++){
+        Mesh shell,glasswork,lights,driver;
+        racing::build(i,shell,glasswork,lights,driver);
+        const auto& spec=Drive::Race::lineup[i];
+        int painted=0,brakes=0;
+        double peak=0.;
+        for(const auto* m:{&shell,&glasswork,&lights,&driver})validate(*m);
+        for(const auto& v:shell.data){
+            peak=std::max(peak,double(v.pos.z));
+            painted+=v.rgb==spec.tint;
+        }
+        for(const auto& v:lights.data)
+            if(v.pos.x<0 && motorcoach::intensity(v.rgb,true,false)>10.)brakes++;
+        // Allow the raised GT pinstripes just above the roof panel.
+        assert(painted>2000 && brakes>100 && std::abs(peak-spec.roof)<.006);
+        for(const auto& v:driver.data)assert(v.pos.z<spec.roof);
+        std::printf("Rival %d: %.3f m high, %zu triangles\n",i,peak,
+            (shell.data.size()+glasswork.data.size()+lights.data.size()+driver.data.size())/3);
+    }
     model(0);
     model(1);
     model(0,true);

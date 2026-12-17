@@ -23,6 +23,10 @@ int main(){
     assert(initial.cars[1].paint==wet::paints[0] && initial.cars[1].brake);
     assert(initial.cars[1].roof>initial.cars[0].roof && initial.cars[1].axis.x<-.99);
     assert(!initial.walker.weight);
+    d.race.active=true;
+    auto rival=scene().cars[1];
+    assert(rival.paint==Drive::Race::lineup[0].tint && rival.roof==Drive::Race::lineup[0].roof);
+    d.race.active=false;
     std::swap(d.vehicleIds[0],d.vehicleIds[1]);
     auto swapped=scene();
     assert(swapped.cars[0].paint==initial.cars[1].paint);

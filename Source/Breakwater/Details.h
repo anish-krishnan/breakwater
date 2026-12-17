@@ -1,5 +1,5 @@
 #pragma once
-#include "Commuter.h"
+#include "Rivals.h"
 
 // One batched mesh for footprints and contact occlusion under movable props.
 // All positions come from the simulation so the shading follows sliding objects.
@@ -176,10 +176,11 @@ struct FBWTraffic {
         }
         for(const auto& V:M.data)Surface.Rest.Add(V.pos);
     }
-    FBWTraffic(AActor* Car,int Style,bw::RGB Tint,UMaterialInterface* Mat,UMaterialInterface* Finish,UMaterialInterface* Glass,bool Taxi=false,bool Surf=false){
+    FBWTraffic(AActor* Car,int Style,bw::RGB Tint,UMaterialInterface* Mat,UMaterialInterface* Finish,UMaterialInterface* Glass,bool Taxi=false,bool Surf=false,int Racer=-1){
         bw::Mesh Shell,Panes,Lights,Paint,Trim,Driver;
         Tall=Style==1;
-        bw::commuter(Style,Tint,Shell,Panes,Lights,&Driver,Taxi,Surf);
+        if(Racer>=0)bw::racing::build(Racer,Shell,Panes,Lights,Driver);
+        else bw::commuter(Style,Tint,Shell,Panes,Lights,&Driver,Taxi,Surf);
         for(const auto& V:Shell.data){
             bool Coated=V.rgb==Tint || V.rgb==0xb6c0c5 || V.rgb==0x58646f;
             (Coated?Paint:Trim).data.push_back(V);
@@ -192,6 +193,27 @@ struct FBWTraffic {
         Add(Car,Lights,Mat,false,2.7);
         for(const auto& V:Lights.data)LampGroups.Add(V.rgb);
         Parts.Last().Part->SetCastShadow(false);
+    }
+    // Cache the alternate body on first use. The same four moving wheels
+    // and suspension remain mounted on the physics identity in both modes.
+    TSharedPtr<FBWTraffic> Rival;
+    FBWTraffic& Select(int Racer){
+        if(Racer>=0 && !Rival){
+            auto* Shell=Parts[0].Part;
+            Rival=MakeShared<FBWTraffic>(Shell->GetOwner(),0,bw::Drive::Race::lineup[Racer].tint,
+                Parts[1].Part->GetMaterial(0),Shell->GetMaterial(0),Parts[2].Part->GetMaterial(0),false,false,Racer);
+            for(auto& Surface:Rival->Parts)
+                Surface.Part->AttachToComponent(Shell->GetAttachParent(),FAttachmentTransformRules::KeepRelativeTransform);
+        }
+        if(Rival){
+            const bool Racing=Racer>=0;
+            if(Parts[0].Part->IsVisible()==Racing || Rival->Parts[0].Part->IsVisible()!=Racing){
+                for(auto& Surface:Parts)Surface.Part->SetVisibility(!Racing);
+                for(auto& Surface:Rival->Parts)Surface.Part->SetVisibility(Racing);
+            }
+            if(Racing)return *Rival;
+        }
+        return *this;
     }
     int Revision=0;
     void Update(const double* D,const bw::PanelDamage& Map,bool Brake,bool Hazard,bool Occupied=true,bool IsPlayer=false){

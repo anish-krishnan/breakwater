@@ -46,6 +46,23 @@ The center readout shows mph, gear and an RPM bar. **Replay** runs a scripted
 lap. **Street** while stopped follows a pedestrian. **Next** cycles through six
 people. **Drive** returns to the car from this spectator camera.
 
+## Harbor Circuit
+
+Stop the car in free drive and tap **Race** or press **F** on Mac. You start
+fourth in the coupe against three computer drivers. Hold the accelerator
+during the countdown to launch on green. Follow the orange arrows around
+the waterfront for two laps. Your dot is orange. Each rival's dot matches
+its paint. The HUD shows position, lap, elapsed time and braking cues.
+
+The blue GT with white stripes hugs the inside. The red fastback launches
+hardest and has the highest top speed. The lime track car with the rear
+wing brakes later and carries the most speed through the turns.
+
+Tap **Retry** (**R**) for a fresh grid or **Drive** (**B**) to reset to free
+drive. Both choices are available during the race and on the results screen.
+With an external display, the buttons stay on the phone and the race HUD
+stays on the TV.
+
 ## Get out and explore
 
 Stop with space beside the car. Tap **Exit Car** or press **E**. The

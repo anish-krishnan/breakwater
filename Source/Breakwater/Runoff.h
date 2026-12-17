@@ -6,19 +6,8 @@ constexpr int count=128;
 constexpr double spacing=length/count;
 constexpr double repeat=length/16.;
 
-// Inverse of route for the road paint and repairs generated as world triangles.
-inline double station(double x,double y){
-    const double a=straight+arc,b=a+side+arc,c=b+straight+arc;
-    if(x>=-30 && x<=150)return y>-50?x+30:b+150-x;
-    if(y>=-78 && y<=-22)return x>60?a-22-y:c+78+y;
-    if(x>150)return y>-22?straight+radius*std::atan2(x-150,y+22)
-                           :a+side+radius*std::atan2(-78-y,x-150);
-    return y<-78?b+straight+radius*std::atan2(-30-x,-78-y)
-                 :c+side+radius*std::atan2(y+22,-30-x);
-}
-inline double unwrap(double s,double origin){
-    return origin+std::remainder(s-origin,length);
-}
+using circuit::station;
+using circuit::unwrap;
 
 // A periodic height field in road coordinates. Broad depressions, rutting
 // and coarse stones have different wavelengths. The shader shifts the water

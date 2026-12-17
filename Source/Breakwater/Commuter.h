@@ -141,7 +141,7 @@ struct Coach {
         return {roundEnd(x,t)+bumper(x,z)+k*depth,waist(x,std::min(z,belt(x)))*t,z};
     }
     // Lower section including real cut-through wheel arches and return lips.
-    void body(){
+    void body(bool coupe=false){
         const double r=arch();
         std::vector<double> xx{back(),-2.15,-1.95};
         for(double axle:{-1.292,1.35}){
@@ -192,6 +192,7 @@ struct Coach {
             shell.box({.028,k*.992,skirt()+.043},1.72,.015,.022,tall?alloy:satin);
             // Scribed door shut lines, handles and the lower door swage.
             for(int j=0;j<3;j++){
+                if(coupe && j==1)continue;
                 double x=j==0?-.86:j==1?-.19:.839;
                 skin(shell,1,14,-k,black,[&](double u,double v){
                     double d=x+(j==0?-.284*ease((v-.48)*2.):j==2?-.07*sq(1.-v):.019*(1.-v));
@@ -199,6 +200,8 @@ struct Coach {
                 });
             }
             for(double x:{-.959,-.046}){
+                if(coupe && x<-.5)continue;
+                if(coupe)x=-.68;
                 double z=belt(x)-.125;
                 V p=sidePoint(x,z,k,.006);
                 cushion(shell,p,{.119,.025,.032},trim,8);
@@ -479,7 +482,7 @@ struct Coach {
             }
         }
     }
-    void cabin(){
+    void cabin(bool coupe=false){
         const double h=tall?.155:0.;
         // Cap the painted sill under the transparent canopy with a dark
         // parcel shelf and dash. Follow its exact lower frame at each end.
@@ -493,7 +496,7 @@ struct Coach {
         shell.box({-.802,0,.917+h*.65},.313,1.488,.126,leather);
         for(int k:{-1,1}){
             // Head restraints and rolled seat shoulders frame the front seats.
-            for(int row=0;row<2;row++){
+            for(int row=0;row<(coupe?1:2);row++){
                 double x=row?-.946:-.231;
                 double y=k*.392;
                 cushion(shell,{x,y,.962+h*.7},{.106,.259,.245},leather,8);

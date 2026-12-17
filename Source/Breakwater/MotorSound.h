@@ -34,6 +34,11 @@ static void MotorSound(UAudioComponent* Audio, double Rpm, double Pedal, double 
         S.body=FMath::Max(S.body,FMath::Max(Sim->ride.bump,.52*Sim->personImpact));
         S.pebble=FMath::Max(S.pebble,.82*Sim->clatter);
     }
+    const int Light=Sim && Sim->race.active?Sim->race.countdown():-1;
+    if(Light!=S.startLight){
+        S.startLight=Light;
+        S.signalSamples=Light<0?0:bw::MotorState::rate/(Light?8:3);
+    }
     if(Needed<=0)return;
     const double Revs=FMath::Clamp(Rpm,650.,10000.);
     const double Load=FMath::Clamp(Pedal,0.,1.);
@@ -122,7 +127,14 @@ static void MotorSound(UAudioComponent* Audio, double Rpm, double Pedal, double 
                 StepSound=.52*S.footLow+.12*S.heel*S.intake+S.sole*S.toe*(.19*S.hiss+.075*Noise);
                 S.heel*=.99885;
             }else S.footVelocity=S.footLow=0.;
-            const double Mix=S.gain*(S.distanceGain*(Engine+Road+Surface+Shift+Tires*(1.-.9*Dirt)+Collision)+StepSound);
+            double Signal=0.;
+            if(S.signalSamples){
+                const double T=double(--S.signalSamples)/bw::MotorState::rate;
+                const double Duration=S.startLight?.125:1./3.;
+                const double Envelope=FMath::Min3(1.,T*22.,(Duration-T)*120.);
+                Signal=.24*Envelope*FMath::Sin(2.*bw::pi*(S.startLight?660.:990.)*T);
+            }
+            const double Mix=Signal+S.gain*(S.distanceGain*(Engine+Road+Surface+Shift+Tires*(1.-.9*Dirt)+Collision)+StepSound);
             Buffer[J]=int16(32000.*Mix/(1.+FMath::Abs(Mix)));
         }
         Wave->QueueAudio(reinterpret_cast<const uint8*>(Buffer),Count*int32(sizeof(int16)));

@@ -22,12 +22,13 @@ struct Feedback {
     bool sliding=false,driftReady=false,panning=false;
     bool steal=false,talk=false,running=false;
     unsigned heldActions=0;
+    bool canRace=false,racing=false;
     bool operator==(const Feedback& rhs) const {
         auto same=[](const bw::Stick& a,const bw::Stick& b){
             return a.active==b.active && a.x==b.x && a.y==b.y &&
                    a.thumbX==b.thumbX && a.thumbY==b.thumbY;
         };
-        return replay==rhs.replay && walking==rhs.walking && portrait==rhs.portrait &&
+        return canRace==rhs.canRace && racing==rhs.racing && replay==rhs.replay && walking==rhs.walking && portrait==rhs.portrait &&
             exitCar==rhs.exitCar && enterCar==rhs.enterCar && mph==rhs.mph &&
             sliding==rhs.sliding && driftReady==rhs.driftReady && panning==rhs.panning &&
             steal==rhs.steal && talk==rhs.talk &&
@@ -147,14 +148,15 @@ CGFloat externalScale(UIWindow* window){
             if(state.portrait==7)button(Menu::street,@"Drive",@"steeringwheel");
             else button(Menu::street,@"Next",@"forward.end");
         }else{
-            button(Menu::reset,@"Reset",@"arrow.counterclockwise");
+            if(state.canRace)button(Menu::race,@"Race",@"flag.checkered");
+            button(Menu::reset,state.racing?@"Retry":@"Reset",@"arrow.counterclockwise");
             if(!state.walking && state.exitCar){
                 button(Menu::street,@"Street",@"camera");
                 button(Menu::exit,@"Exit car",@"rectangle.portrait.and.arrow.right");
             }
         }
     }
-    if(state.replay)button(Menu::replay,@"Drive",@"steeringwheel");
+    if(state.replay || state.racing)button(Menu::replay,@"Drive",@"steeringwheel");
     else button(Menu::replay,@"Replay",@"play.fill");
     // Report the drawable the engine actually allocated, independent of
     // the television's marketing resolution or AirPlay transport quality.
@@ -536,7 +538,7 @@ bool read(Finger (&fingers)[5],double& aspect){
     return input.active;
 }
 void show(const TouchDrive& pads,bool replay,int portrait,bool onFoot,bool canExit,bool canEnter,int mph,
-          bool canSteal,bool canTalk){
+          bool canSteal,bool canTalk,bool canRace,bool racing){
     // Acknowledge each new action once, on the phone, including when the
     // game view is on the external screen. Never vibrate on a held contact.
     if(pads.tapped)dispatch_async(dispatch_get_main_queue(),^{
@@ -546,7 +548,7 @@ void show(const TouchDrive& pads,bool replay,int portrait,bool onFoot,bool canEx
     std::lock_guard<std::mutex> lock(inputLock);
     if(!input.active)return;
     const Feedback next{pads.left,pads.right,pads.radius,replay,onFoot,canExit,canEnter,portrait,mph,
-                        pads.sliding,pads.driftReady,pads.panning,canSteal,canTalk,pads.running,pads.heldActions};
+                        pads.sliding,pads.driftReady,pads.panning,canSteal,canTalk,pads.running,pads.heldActions,canRace,racing};
     if(feedback==next)return;
     feedback=next;
     if(paintQueued)return;
