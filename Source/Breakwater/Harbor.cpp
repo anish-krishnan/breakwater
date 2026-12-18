@@ -9,6 +9,15 @@
 #endif
 #include "Street.h"
 #include "RaceMarkings.h"
+#include "Wharf.h"
+#include "WharfGulls.h"
+#include "WharfHorizon.h"
+#include "WharfStar.h"
+#include "WharfPCC.h"
+#if WITH_EDITOR
+#include "WharfTour.h"
+#include "WharfReel.h"
+#endif
 #include "Life.h"
 #include "RoadDetail.h"
 #include "Runoff.h"
@@ -60,6 +69,7 @@
 
 #include "PhoneReplay.h"
 #include "WetStreet.inl"
+#include "WharfWindow.h"
 #include "IOSLaunch.h"
 IMPLEMENT_PRIMARY_GAME_MODULE(FBreakwaterModule, Breakwater, "Breakwater");
 
@@ -94,7 +104,15 @@ static UProceduralMeshComponent* Upload(AActor* OwnerActor,const bw::Mesh& Mesh,
     TArray<FColor> Colors;
     TArray<FVector2D> Surface;
     const FName Finish=Mat?Mat->GetFName():NAME_None;
-    const bool Concrete=Finish==TEXT("M_Footway") || Finish==TEXT("M_Asphalt");
+    const bool IsWharf=Mat && Finish.ToString().StartsWith(TEXT("M_Wharf"));
+    const bool SFConcrete=Finish==TEXT("M_WharfFootway");
+    const bool Sash=Finish==TEXT("M_WharfSash");
+    const bool Facade=Finish==TEXT("M_WharfFacade");
+    const bool EnamelFinish=Finish==TEXT("M_WharfMarinePaint");
+    const bool Plumage=Finish==TEXT("M_WharfPlumage");
+    const bool Metalwork=Finish==TEXT("M_WharfMetalwork");
+    const bool Setts=Finish==TEXT("M_WharfRunoffSetts");
+    const bool Concrete=SFConcrete || Finish==TEXT("M_Footway") || Finish==TEXT("M_Asphalt");
     const bool Drainage=FBWWetStreet::IsRunoff(Mat);
     FStreetUV ExtraUV;
     double FirstS=0.;
@@ -105,9 +123,9 @@ static UProceduralMeshComponent* Upload(AActor* OwnerActor,const bw::Mesh& Mesh,
     const bool Brick=Finish==TEXT("M_Brickwork");
     const bool Ballast=Finish==TEXT("M_Ballast");
     const bool Fabric=Finish==TEXT("M_Linen");
-    const bool Stone=Fabric || Ballast || Path || Bark || Wood || Brick || Finish==TEXT("M_Stucco") || Finish==TEXT("M_Plaster");
-    const double URepeat=Fabric?.56:Ballast?1.85:Path?3.8:Bark?.82:Wood?2.35:Brick?4.8:4.2;
-    const double VRepeat=Fabric?.56:Ballast?1.85:Path?1.9:Bark?1.2:Wood?1.8:Brick?2.4:4.2;
+    const bool Stone=Facade || EnamelFinish || Fabric || Ballast || Path || Bark || Wood || Brick || Finish==TEXT("M_Stucco") || Finish==TEXT("M_Plaster");
+    const double URepeat=Facade?7.41:EnamelFinish?2.5:SFConcrete?3.08:Fabric?.56:Ballast?1.85:Path?3.8:Bark?.82:Wood?2.35:Brick?4.8:4.2;
+    const double VRepeat=Facade?6.73:EnamelFinish?2.5:SFConcrete?3.08:Fabric?.56:Ballast?1.85:Path?1.9:Bark?1.2:Wood?1.8:Brick?2.4:4.2;
     TArray<FProcMeshTangent> Tangent;
     const int32 Count=int32(Mesh.data.size());
     Pos.Reserve(Count);Normals.Reserve(Count);Index.Reserve(Count);Colors.Reserve(Count);Surface.Reserve(Count);
@@ -115,7 +133,9 @@ static UProceduralMeshComponent* Upload(AActor* OwnerActor,const bw::Mesh& Mesh,
     // road also has triangle-local UVs at the lap boundary.
     bw::StaticCorners Cache;
     const bool Compact=Static && !Drainage;
-    const bool Frond=Finish==TEXT("M_Fronds");
+    const bool Studs=Finish==TEXT("M_WharfWarning");
+    const bool Spray=Finish==TEXT("M_WharfPrints") || Finish==TEXT("M_WharfSteam") || Finish==TEXT("M_WharfCanopy") || Finish==TEXT("M_WharfType");
+    const bool Frond=Spray || Finish==TEXT("M_Fronds") || Finish==TEXT("M_WharfFronds");
     for(const auto& V:Mesh.data){
         const int32 Corner=Compact?Cache.index(V):Pos.Num();
         Index.Add(Corner);
@@ -125,8 +145,37 @@ static UProceduralMeshComponent* Upload(AActor* OwnerActor,const bw::Mesh& Mesh,
         const bool Glass=V.rgb==bw::glass || V.rgb==0x425963;
         const double Roughness=(V.rgb>>24)?double(V.rgb>>24)/255.:Glass?.105:V.rgb==0x427d8a?.16:V.rgb==bw::dark?.36:.73;
         const double Glow=V.rgb==0xf4c584?1.35:V.rgb==bw::red?3.2:V.rgb==0xfff5da?2.4:0.;
-        if(V.rgb==0x2d6873 && (Finish==TEXT("M_Tide") || Finish==TEXT("M_Swell") || Finish==TEXT("M_Breakers") || Finish==TEXT("M_Seas"))) Surface.Emplace(V.pos.x/48.,V.pos.y/14.);
-        else if(PaintMark){
+        const bool WrappedBark=Bark && (V.irradiance&0x80000000u);
+        if(WrappedBark){
+            Surface.Emplace(((V.irradiance>>16)&32767)/32767.,(V.irradiance&65535)/8191.);
+            auto Circumference=FVector::CrossProduct(FVector::UpVector,Normals.Last()).GetSafeNormal();
+            if(Circumference.IsNearlyZero())Circumference=FVector::ForwardVector;
+            Tangent.Emplace(Circumference,true);
+        }else if(Studs){
+            Surface.Emplace(double(V.irradiance>>8),double(V.irradiance&255));
+            Tangent.Emplace((V.rgb>>24)?FVector::RightVector:FVector::ForwardVector,false);
+        }else if(Sash)Surface.Emplace(double((V.rgb>>24)&1),double((V.rgb>>25)&1));
+        else if(Spray)Surface.Emplace((V.irradiance>>12)/4095.,(V.irradiance&4095)/4095.);
+        else if(V.rgb==0x2d6873 && (Finish==TEXT("M_Tide") || Finish==TEXT("M_Swell") || Finish==TEXT("M_Breakers") || Finish==TEXT("M_Seas") || Finish==TEXT("M_WharfSeas"))) Surface.Emplace(V.pos.x/48.,V.pos.y/14.);
+        else if(Drainage && IsWharf){
+            // Select a single street for each triangle at a junction.
+            const auto& A=Mesh.data[Pos.Num()-1-(Pos.Num()-1)%3];
+            const double X=V.pos.x,Y=V.pos.y;
+            const auto Ref=bw::wharfPath::reflection(A.pos.x,A.pos.y,std::abs(A.pos.x)<6. && A.pos.y>=3.59 && A.pos.y<=99.41);
+            const bool Connector=Ref.index>=112.;
+            const auto R=bw::wharfPath::reflection(X,Y,Connector);
+            double U=R.index;
+            if(!Connector)U=Ref.index+std::remainder(U-Ref.index,112.);
+            // The atlas wrap runs through a paver row at x=86. Keep
+            // road coordinates continuous while interpolating that row.
+            if(!Connector && Ref.index>=108.)U-=112.;
+            const double Scale=Setts?3.10:2.1;
+            Surface.Emplace(X/Scale,Y/Scale);
+            Tangent.Emplace(FVector(1.,0.,0.),false);
+            ExtraUV.Station.Emplace(U,R.across);
+            ExtraUV.Forward.Emplace(std::cos(R.yaw),std::sin(R.yaw));
+            ExtraUV.Bed.Emplace(U/7.,.5+R.across/13.);
+        }else if(PaintMark){
             const auto Sample=bw::road::sample(0.,0.,{V.pos.x,V.pos.y,0.});
             Surface.Emplace(Sample.u,Sample.v);
             if(Drainage){
@@ -134,6 +183,24 @@ static UProceduralMeshComponent* Upload(AActor* OwnerActor,const bw::Mesh& Mesh,
                 if(Pos.Num()%3==1)FirstS=S;
                 ExtraUV.Add(bw::runoff::unwrap(S,FirstS),bw::lateral(V.pos.x,V.pos.y),bw::route(S).yaw);
             }
+        }else if(Plumage){
+            // Object-space projection follows the rotating head and wing
+            // bones. The vanes lie along the back and down the breast.
+            const FVector U(.236,.935,-.266),D(-.754,0.,-.657);
+            const FVector N=Normals.Last();
+            FVector X=(U-N*N.Dot(U)).GetSafeNormal();
+            if(X.IsNearlyZero())X=(D-N*N.Dot(D)).GetSafeNormal();
+            Tangent.Emplace(X,FVector::CrossProduct(N,X).Dot(D)<0.);
+            Surface.Emplace(Pos.Last().Dot(U)/23.,Pos.Last().Dot(D)/24.);
+        }else if(Metalwork){
+            // A continuous oblique projection keeps the mill scale small
+            // and avoids changing the projected axis midway around a rim.
+            const FVector U(.864,-.503,.021),D(-.27,-.5,-.821);
+            const FVector N=Normals.Last();
+            FVector X=(U-N*N.Dot(U)).GetSafeNormal();
+            if(X.IsNearlyZero())X=(D-N*N.Dot(D)).GetSafeNormal();
+            Tangent.Emplace(X,FVector::CrossProduct(N,X).Dot(D)<0.);
+            Surface.Emplace(Pos.Last().Dot(U)/67.,Pos.Last().Dot(D)/67.);
         }else if(Stone){
             const FVector N=Normals.Last();
             const bool Flat=FMath::Abs(N.Z)>.63;
@@ -143,15 +210,17 @@ static UProceduralMeshComponent* Upload(AActor* OwnerActor,const bw::Mesh& Mesh,
             Tangent.Emplace(X,FVector::CrossProduct(N,X).Dot(Down)<0.);
             const auto& P=Pos.Last();
             const double U=P.Dot(Axis)/(100.*URepeat),VCoord=P.Dot(Down)/(100.*VRepeat);
-            if(Concrete)Surface.Emplace(.89*U+.32*VCoord,.89*VCoord-.32*U);
+            if(SFConcrete)Surface.Emplace(U,VCoord);
+            else if(Concrete)Surface.Emplace(.89*U+.32*VCoord,.89*VCoord-.32*U);
             else if(Ballast)Surface.Emplace(U+.16*std::sin(VCoord*.92+U*.38),VCoord+.13*std::sin(U*1.32-VCoord*.59));
             else Surface.Emplace(U,VCoord);
         }else Surface.Emplace(Roughness,FMath::Max(Glow,Radiance));
         auto Linear=FLinearColor::FromSRGBColor(FColor(uint8(V.rgb>>16),uint8(V.rgb>>8),uint8(V.rgb)));
-        const float Unit=bw::irradianceScale(V.irradiance);
-        Linear.R*=uint8(V.irradiance>>16)*Unit;
-        Linear.G*=uint8(V.irradiance>>8)*Unit;
-        Linear.B*=uint8(V.irradiance)*Unit;
+        const auto Illumination=(Studs || Spray || WrappedBark)?0xffffffu:V.irradiance;
+        const float Unit=bw::irradianceScale(Illumination);
+        Linear.R*=uint8(Illumination>>16)*Unit;
+        Linear.G*=uint8(Illumination>>8)*Unit;
+        Linear.B*=uint8(Illumination)*Unit;
         if(PaintMark){
             // Match the aggregate underneath the road paint, retaining
             // the worn edge shape while breaking up the flat white fill.
@@ -161,13 +230,17 @@ static UProceduralMeshComponent* Upload(AActor* OwnerActor,const bw::Mesh& Mesh,
         if(Concrete){
             // A dark, damp margin along the curb and salt collected by the
             // railings. M_Asphalt takes its roughness offset in vertex alpha.
-            const double D=FMath::Abs(bw::lateral(V.pos.x,V.pos.y));
+            const double D=SFConcrete?bw::wharfCurb(V.pos.x,V.pos.y):FMath::Abs(bw::lateral(V.pos.x,V.pos.y));
             const double Stain=bw::road::mottling(.69*V.pos.x,.69*V.pos.y);
-            const double Edge=bw::road::smooth((FMath::Abs(D-7.69)-.68)/.75);
+            const double Edge=SFConcrete?1.-bw::road::smooth(FMath::Max(0.,D)/1.08):bw::road::smooth((FMath::Abs(D-7.69)-.68)/.75);
             const double Moisture=Edge*(.15+.81*Stain);
             Linear*=float(.98-.45*Moisture);
+            if(SFConcrete)Linear*=float(.8+.22*Stain);
             Linear.A=float(.67-.29*Moisture);
         }
+        if(EnamelFinish || Metalwork)Linear.A=Roughness;
+        if(Sash)Linear.A=float((V.rgb>>26)&31)/31.f;
+        if(Facade)Linear.A=float(FMath::Clamp((V.pos.z-bw::wharfGrade(V.pos.x,V.pos.y))/26.,0.,1.));
         if(Frond)Linear.A=float(V.rgb>>24)/255.f;
         Colors.Add(Linear.ToFColor(false));
     }
@@ -179,8 +252,18 @@ static UProceduralMeshComponent* Upload(AActor* OwnerActor,const bw::Mesh& Mesh,
 
 static FVector WorldPoint(bw::V P){return FVector(P.x*100.,P.y*100.,P.z*100.);}
 
+#include "WharfWildlife.inl"
 #include "Crash.h"
 #include "Details.h"
+static FLinearColor ReflectionFrame(bw::Pose Pose,bool Wharf){
+    if(Wharf){
+        const auto Frame=bw::wharfPath::reflection(Pose);
+        return FLinearColor(Frame.index,Frame.across,std::cos(Frame.yaw),std::sin(Frame.yaw));
+    }
+    const double S=bw::runoff::station(Pose.x,Pose.y);
+    const auto Yaw=bw::route(S).yaw;
+    return FLinearColor(S/bw::runoff::spacing,bw::lateral(Pose.x,Pose.y),std::cos(Yaw),std::sin(Yaw));
+}
 #include "Cockpit.inl"
 #include "RoadEffects.h"
 #include "WaterContact.h"
@@ -202,7 +285,7 @@ static void District(AActor* Port,const bw::Mesh& Mesh,UMaterialInterface* Mat,d
 
 // Mobile sky with a full panoramic texture. An explicit duplicated seam prevents
 // triangles near the western meridian from sampling across the whole texture.
-static void Dusk(AActor* Port, UMaterialInterface* Sky){
+static void Dusk(AActor* Port, UMaterialInterface* Sky,bool SF){
     auto* Dome=NewObject<UProceduralMeshComponent>(Port);
     Dome->SetupAttachment(Port->GetRootComponent());
     Dome->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -215,7 +298,7 @@ static void Dusk(AActor* Port, UMaterialInterface* Sky){
     for(int j=0;j<=M;++j)for(int i=0;i<=N;++i){
         const double U=double(i)/N, V=double(j)/M;
         const double A=(U-.5)*2*bw::pi,E=(1.-V)*(bw::turn+.2)-.2;
-        Pos.Add(FVector(6000,-5000,0)+FVector(FMath::Cos(E)*FMath::Cos(A),FMath::Cos(E)*FMath::Sin(A),FMath::Sin(E))*320000.);
+        Pos.Add(FVector(6000,-5000,0)+FVector(FMath::Cos(E)*FMath::Cos(A),FMath::Cos(E)*FMath::Sin(A),FMath::Sin(E))*(SF?2400000.:320000.));
         UV.Emplace(U,V);
         Photo.Emplace(U+.033,.5-E/bw::pi);
         const int K=j*(N+1)+i;
@@ -355,6 +438,52 @@ void AHarborCar::ApplyQuality(){
 }
 void AHarborCar::BeginPlay(){
     Super::BeginPlay();
+    bool UseOriginal=FParse::Param(FCommandLine::Get(),TEXT("OriginalHarbor"));
+#if WITH_EDITOR
+    // Legacy inspection markers describe views in the original Harbor.
+    for(const TCHAR* Marker:{TEXT("CaptureOnce"),TEXT("EncounterOnce"),TEXT("WalkOnce"),TEXT("TimedDriveOnce")})
+        UseOriginal|=GIsEditor && IFileManager::Get().FileExists(*(FPaths::ProjectSavedDir()/Marker));
+    WharfTour=!UseOriginal && FParse::Param(FCommandLine::Get(),TEXT("WharfTour"));
+    WharfLoop=WharfTour && FParse::Param(FCommandLine::Get(),TEXT("WharfLoop"));
+    WharfReel=WharfTour && !WharfLoop && FParse::Param(FCommandLine::Get(),TEXT("WharfReel"));
+    WharfBitmap=WharfTour && FParse::Param(FCommandLine::Get(),TEXT("WharfBitmap"));
+    WharfFilm=WharfTour && FParse::Param(FCommandLine::Get(),TEXT("WharfFilm"));
+    if(WharfTour){
+        FParse::Value(FCommandLine::Get(),TEXT("WharfFirst="),WharfFirst);
+        FParse::Value(FCommandLine::Get(),TEXT("WharfEnd="),WharfEnd);
+        // Use the same fresh run directory for PCM and frames. Long
+        // takes can live on an external volume without copying via Saved.
+        TourFolder=FPlatformMisc::GetEnvironmentVariable(TEXT("BREAKWATER_TOUR_DIRECTORY"));
+        if(TourFolder.IsEmpty() || FPaths::IsRelative(TourFolder))
+            TourFolder=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("WharfTour"));
+        IFileManager::Get().MakeDirectory(*TourFolder,true);
+    }
+    WharfReview=!WharfTour && !UseOriginal && FParse::Param(FCommandLine::Get(),TEXT("WharfReview"));
+#endif
+    const bool Wharf=!UseOriginal;
+    Drive.wharf=Probes.wharf=SunMap.wharf=Wharf;
+    FirstPerson=Wharf && FParse::Param(FCommandLine::Get(),TEXT("WharfEyes"));
+    if(Wharf){
+        // The afternoon bay sky already supplies blue in open shade.
+        // Keep neutral stone distinct from blue glass and the tram rails.
+        auto& Grade=Follow->PostProcessSettings;
+        Grade.ColorGainShadows=FVector4(1.082f,1.019f,.949f,1.f);
+        Grade.ColorGainHighlights=FVector4(1.009f,1.004f,.998f,1.f);
+        Grade.ColorSaturation=FVector4(1.f,.993f,.975f,.984f);
+        Grade.ColorContrast=FVector4(1.f,1.f,1.f,1.059f);
+        Grade.VignetteIntensity=.221f;
+        // Keep the shoulder of sunlit cream paint distinct from clear sky.
+        Grade.bOverride_FilmShoulder=true;
+        Grade.FilmShoulder=.273f;
+        Grade.bOverride_FilmToe=true;
+        Grade.FilmToe=.513f;
+        Grade.bOverride_FilmSlope=true;
+        Grade.FilmSlope=.865f;
+        Grade.BloomThreshold=1.093f;
+    }
+    Drive.reset();
+    ChaseYaw=Drive.car.yaw*180./bw::pi;
+    UE_LOG(LogTemp,Display,TEXT("Breakwater district %s"),Wharf?TEXT("Wharf"):TEXT("Harbor"));
 #if PLATFORM_IOS
     if(FParse::Param(FCommandLine::Get(),TEXT("Performance")))Quality.toggle();
     ApplyQuality();
@@ -379,28 +508,28 @@ void AHarborCar::BeginPlay(){
     if(!Masonry)Masonry=Mat;
     Masonry=Scanned(TEXT("Stucco"),Masonry);
     Tide=Scanned(TEXT("Breakers"),Scanned(TEXT("Swell"),Tide));
-    Tide=Scanned(TEXT("Seas"),Tide);
-    Sunset=Scanned(TEXT("CoastalSky"),Sunset);
+    Tide=Scanned(Wharf?TEXT("WharfSeas"):TEXT("Seas"),Tide);
+    Sunset=Scanned(Wharf?TEXT("WharfCoastalSky"):TEXT("CoastalSky"),Sunset);
     Asphalt=Scanned(TEXT("Tideway"),Scanned(TEXT("Roadbed"),Scanned(TEXT("Tar"),Asphalt)));
     Asphalt=Scanned(TEXT("Runoff"),Asphalt);
-    if(auto* Live=Scanned(TEXT("RunoffLive"),nullptr)){
+    if(auto* Live=Scanned(Wharf?TEXT("WharfRunoffLive"):TEXT("RunoffLive"),nullptr)){
         WetStreet=FBWWetStreet::Bind(Port,Live);
         if(WetStreet)Asphalt=WetStreet;
     }
-    Glass=Scanned(TEXT("Shopfront"),Glass);
-    auto* AutoGlass=Scanned(TEXT("SmokeFilm"),Glass);
-    auto* Enamel=Scanned(TEXT("Enamel"),Mat);
+    Glass=Scanned(Wharf?TEXT("WharfShopfront"):TEXT("Shopfront"),Glass);
+    auto* AutoGlass=Scanned(Wharf?TEXT("WharfSmokeFilm"):TEXT("SmokeFilm"),Glass);
+    auto* Enamel=Scanned(Wharf?TEXT("WharfLacquer"):TEXT("Enamel"),Mat);
     auto* Foliage=Scanned(TEXT("Fronds"),Scanned(TEXT("Fan"),Mat));
     {
         TArray<uint8> Field;
-        const auto Path=FPaths::ProjectContentDir()/TEXT("Lighting/Actors.bwp");
+        const auto Path=FPaths::ProjectContentDir()/(Wharf?TEXT("Lighting/WharfActors.bwp"):TEXT("Lighting/Actors.bwp"));
         if(FFileHelper::LoadFileToArray(Field,*Path) && Probes.load(Field.GetData(),Field.Num())){
             UE_LOG(LogTemp,Display,TEXT("Breakwater loaded %d light probes"),bw::LightProbes::cells);
         }else{ UE_LOG(LogTemp,Warning,TEXT("Breakwater light probe bake missing or damaged")); }
     }
     {
         TArray<uint8> Depth;
-        const auto Path=FPaths::ProjectContentDir()/TEXT("Lighting/Sunset.bws");
+        const auto Path=FPaths::ProjectContentDir()/(Wharf?TEXT("Lighting/WharfSunset.bws"):TEXT("Lighting/Sunset.bws"));
         if(FFileHelper::LoadFileToArray(Depth,*Path) && SunMap.load(Depth.GetData(),Depth.Num())){
             UE_LOG(LogTemp,Display,TEXT("Breakwater solar visibility loaded"));
         }else{UE_LOG(LogTemp,Warning,TEXT("Breakwater missing solar visibility, glare disabled"));}
@@ -417,9 +546,17 @@ void AHarborCar::BeginPlay(){
     auto* Brick=Scanned(TEXT("Brickwork"),Masonry);
     auto* Bark=Scanned(TEXT("PalmBark"),Masonry);
     if(!Glass)Glass=Mat;
-    if(Sunset)Dusk(Port,Sunset);
+    if(Sunset)Dusk(Port,Sunset,Wharf);
     auto* ConcreteFinish=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Asphalt.M_Asphalt"));
     ConcreteFinish=Scanned(TEXT("Footway"),ConcreteFinish?ConcreteFinish:Stone);
+    auto Link=[](USceneComponent* Child,USceneComponent* Parent){
+        Child->AttachToComponent(Parent,FAttachmentTransformRules::KeepRelativeTransform);
+    };
+    bw::patrons().clear();
+    if(Wharf){
+        #include "WharfWorld.inl"
+        QuayBirds=MakeShared<FBWQuayBirds>(Port,Scanned(TEXT("WharfPlumage"),Mat));
+    }else{
     auto FinishBlocks=[&](const bw::Mesh& Original,bool Buildings){
         bw::Mesh Tiles,Boards,Lofts,Other,Textiles;
         for(size_t i=0;i<Original.data.size();i+=3){
@@ -478,9 +615,7 @@ void AHarborCar::BeginPlay(){
         UE_LOG(LogTemp,Display,TEXT("Breakwater district %d triangles, sky %d, glass %d, masonry %d"),
             int((Solid.data.size()+Emissive.data.size()+Windows.data.size())/3),Sunset!=nullptr,Glass!=Mat,Masonry!=Mat);
     }
-    auto Link=[](USceneComponent* Child,USceneComponent* Parent){
-        Child->AttachToComponent(Parent,FAttachmentTransformRules::KeepRelativeTransform);
-    };
+
     {
         bw::registerStreet(Drive);
         for(const auto& Item:bw::streetObjects()){
@@ -526,6 +661,7 @@ void AHarborCar::BeginPlay(){
     UE_LOG(LogTemp,Display,TEXT("Breakwater surfaces water=%s road=%s"),*GetNameSafe(Tide),*GetNameSafe(Asphalt));
     if(Asphalt) BuildRoad(Port,Asphalt);
     RaceMarks=Upload(Port,bw::raceMarkings(),Mat,0,true);
+    }
     RaceMarks->SetCastShadow(false);
     RaceMarks->SetVisibility(false);
     auto* Body=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Vehicles/SportsCar/SM_SportsCar.SM_SportsCar"));
@@ -535,7 +671,7 @@ void AHarborCar::BeginPlay(){
     static_assert(UE_ARRAY_COUNT(Paints)==bw::Drive::trafficCount);
     auto* Contact=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Contact.M_Contact"));
     auto* Dust=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Dust.M_Dust"));
-    Water=MakeShared<FBWWater>(Port,Contact,Mat,Dust);
+    if(!Wharf)Water=MakeShared<FBWWater>(Port,Contact,Mat,Dust);
     if(Contact)Footprints=MakeShared<FBWFootprints>(Port,Contact);
     if(Body && Lenses && Wheel){
         // One shared mesh set. Only the paint instances, transforms and lamp states differ.
@@ -561,7 +697,7 @@ void AHarborCar::BeginPlay(){
             Suspension[j]->SetupAttachment(Pivot);
             Suspension[j]->RegisterComponent();
             if(LocalBody){
-                Fleet[j-1]=MakeShared<FBWTraffic>(CarOwner,int(bw::Drive::tallIdentity(j)),Paints[j-1],Mat,Enamel,AutoGlass,j==10 || j==11,j==8 || j==13);
+                Fleet[j-1]=MakeShared<FBWTraffic>(CarOwner,int(bw::Drive::tallIdentity(j)),Paints[j-1],Mat,Enamel,AutoGlass,j==10 || j==11,j==8 || j==13,-1,Wharf?j:0);
                 for(auto& Surface:Fleet[j-1]->Parts)Link(Surface.Part,Suspension[j]);
             }else{
                 auto* Shell=Mount(CarOwner,Body,FVector(0,0,13));
@@ -573,7 +709,7 @@ void AHarborCar::BeginPlay(){
                 for(int i=0;i<Shell->GetNumMaterials();i++){
                     auto* Slot=Shell->GetMaterial(i);
                     if(Slot && Slot->GetName().Contains(TEXT("SportsCarBody"))){
-                        if(auto* Finish=Shell->CreateDynamicMaterialInstance(i,Scanned(TEXT("TouringPaint"),Scanned(TEXT("CoachPaint"),Slot)))){
+                        if(auto* Finish=Shell->CreateDynamicMaterialInstance(i,Scanned(Wharf?TEXT("WharfTouringPaint"):TEXT("TouringPaint"),Scanned(TEXT("CoachPaint"),Slot)))){
                             auto C=j?Paints[j-1]:0xff531c;
                             Finish->SetVectorParameterValue(TEXT("Paint Tint"),FLinearColor::FromSRGBColor(FColor(uint8(C>>16),uint8(C>>8),uint8(C))));
                             Finish->SetScalarParameterValue(TEXT("EmissivePower"),1.35f);
@@ -581,8 +717,9 @@ void AHarborCar::BeginPlay(){
                         }
                     }
                 }
-                if(Paint)Cockpit=MakeShared<FBWCockpit>(*CoupeBody,Mat,Scanned(TEXT("TouringGlass"),nullptr),Paint,Paints);
+                if(Paint)Cockpit=MakeShared<FBWCockpit>(*CoupeBody,Mat,Scanned(Wharf?TEXT("WharfTouringGlass"):TEXT("TouringGlass"),nullptr),Paint,Paints);
             }
+            const auto StreetRim=Wharf && LocalBody?bw::wharf::fleet::rim(bw::wharf::fleet::moving(j)):bw::Mesh{};
             for(int i=0;i<4;i++){
                 const double Side=i%2?1.:-1.;
                 const double Radial=LocalBody?.899:1.,Width=LocalBody?.72:1.;
@@ -596,7 +733,7 @@ void AHarborCar::BeginPlay(){
                 }
                 Wheels[j][i]=Rim;
                 {
-                    auto* Spokes=Upload(CarOwner,j?WheelFace:DriverWheel,Enamel);
+                    auto* Spokes=Upload(CarOwner,j?(Wharf?StreetRim:WheelFace):DriverWheel,Enamel);
                     Link(Spokes,Rim);
                     Spokes->SetCastShadow(false);
                     if(j)Spokes->SetCullDistance(3200.f);
@@ -615,7 +752,7 @@ void AHarborCar::BeginPlay(){
     const int Total=Walkers+int(Styles.size());
     int Loaded=0;
     for(int i=0;i<Total;i++){
-        const int Look=i<Walkers?bw::walkerLook(i):Styles[i-Walkers];
+        const int Look=bw::wardrobe::districtLook(i,i<Walkers?bw::walkerLook(i):Styles[i-Walkers],Drive.wharf);
         const FString Asset=FString::Printf(TEXT("/Game/Materials/Crowd/M_Inhabitant%d.M_Inhabitant%d"),Look,Look);
         UMaterialInterface* Cloth=nullptr;
         if(i>=1 && i<=7){
@@ -626,7 +763,7 @@ void AHarborCar::BeginPlay(){
         if(Cloth){
             auto Person=MakeShared<FBWPerson>();
             Person->Probes=&Probes;
-            if(!Person->Init(Port,Look,Cloth,i<Walkers?i:16+i-Walkers))continue;
+            if(!Person->Init(Port,Look,Cloth,i<Walkers?i:16+i-Walkers,false,Drive.wharf,i>=Walkers))continue;
             Person->Show(true);
             if(i==1){
                 auto Driver=MakeShared<FBWPerson>();
@@ -639,7 +776,9 @@ void AHarborCar::BeginPlay(){
             if(i<Walkers)People[i]=Person;
             else{
                 const auto& Customer=bw::patrons()[i-Walkers];
-                Person->Move(Customer.pose,Customer.z,.957+.014*((16+i-Walkers)%7));
+                Person->Move(Customer.pose,Customer.z,.957+.014*((16+i-Walkers)%7),Drive.wharf);
+                if(Drive.wharf)WindowGuests.Emplace(Customer.pose.yaw,Look,
+                    bw::wardrobe::fit(Look,16+i-Walkers).height*(.957+.014*((16+i-Walkers)%7)));
                 Guests.Add(Person);
                 Places.Emplace(Customer.pose.x,Customer.pose.y,Customer.z);
                 Drive.addGuest(Customer.pose);
@@ -668,9 +807,9 @@ void AHarborCar::BeginPlay(){
     UE_LOG(LogTemp,Display,TEXT("Breakwater high detail people %d"),People[0].IsValid());
     auto* Sun=NewObject<UDirectionalLightComponent>(Port);
     Sun->SetMobility(EComponentMobility::Movable);
-    Sun->SetWorldRotation(FRotator(-10,-156,0));
-    Sun->SetIntensity(5.15f);
-    Sun->SetLightColor(FLinearColor(1.f,.758f,.528f));
+    Sun->SetWorldRotation(Wharf?FRotator(-28.29369,-32.,0.):FRotator(-10,-156,0));
+    Sun->SetIntensity(Wharf?9.64f:5.15f);
+    Sun->SetLightColor(Wharf?FLinearColor(1.f,.875f,.716f):FLinearColor(1.f,.758f,.528f));
     Sun->SetAtmosphereSunLight(true);
     Sun->DynamicShadowDistanceMovableLight=9500;
 #if PLATFORM_MAC
@@ -682,7 +821,7 @@ void AHarborCar::BeginPlay(){
 #endif
     Sun->CascadeDistributionExponent=2.45f;
     Sun->CascadeTransitionFraction=.17f;
-    Sun->LightSourceAngle=.535f;
+    Sun->LightSourceAngle=Wharf?.57f:.535f;
     Sun->RegisterComponent();
     if(!Sunset){
         auto* Sky=NewObject<USkyAtmosphereComponent>(Port);
@@ -692,23 +831,23 @@ void AHarborCar::BeginPlay(){
     Fill->SetMobility(EComponentMobility::Movable);
     // Capture the boulevard once for mobile specular and diffuse lighting.
     Fill->SetWorldLocation(FVector(4050.,105.,430.));
-    Fill->SetIntensity(Sunset?1.44f:1.92f);
+    Fill->SetIntensity(Wharf?1.91f:Sunset?1.44f:1.92f);
     Fill->SkyDistanceThreshold=1150;
     Fill->CubemapResolution=256;
     Fill->bLowerHemisphereIsBlack=true;
-    Fill->SetLowerHemisphereColor(FLinearColor(.122f,.107f,.094f));
+    Fill->SetLowerHemisphereColor(Wharf?FLinearColor(.197f,.17f,.138f):FLinearColor(.122f,.107f,.094f));
     Fill->RegisterComponent();
     auto* Fog=NewObject<UExponentialHeightFogComponent>(Port);
     // Lower mist over the water preserves the silhouettes of distant roofs.
-    Fog->SetFogDensity(.016f);
-    Fog->SetSecondFogDensity(.009f);
+    Fog->SetFogDensity(Wharf?.0043f:.016f);
+    Fog->SetSecondFogDensity(Wharf?.0018f:.009f);
     Fog->SetSecondFogHeightOffset(-105.f);
     Fog->SetSecondFogHeightFalloff(1.45f);
-    Fog->SetFogHeightFalloff(.37f);
-    Fog->SetStartDistance(1850.f);
-    Fog->SetFogMaxOpacity(.79f);
+    Fog->SetFogHeightFalloff(Wharf?.119f:.37f);
+    Fog->SetStartDistance(Wharf?1980.f:1850.f);
+    Fog->SetFogMaxOpacity(Wharf?.59f:.79f);
     Fog->SetDirectionalInscatteringStartDistance(2250.f);
-    Fog->SetFogInscatteringColor(FLinearColor(.295,.367,.476));
+    Fog->SetFogInscatteringColor(Wharf?FLinearColor(.265,.399,.571):FLinearColor(.295,.367,.476));
     Fog->SetDirectionalInscatteringExponent(13.f);
     Fog->SetDirectionalInscatteringColor(FLinearColor(.395,.222,.116));
     Fog->RegisterComponent();
@@ -814,7 +953,7 @@ void AHarborCar::Tick(float Seconds){
     const bool Racing=Drive.race.active;
     auto Pad=Touch.update(Fingers,Aspect,Foot.active,Drive.demo,
         !Racing && (Portrait>=0 || (External?ExitAvailable:FMath::Abs(Drive.speed)<.2)),
-        ExitAvailable,!External,CanRace());
+        ExitAvailable,!External,CanRace(),Drive.wharf && !External);
 #if PLATFORM_IOS && !UE_BUILD_SHIPPING
     if(Pad.benchmark && !External && Drive.demo && !Testing()){
         BenchmarkSeconds=1200;
@@ -860,6 +999,12 @@ void AHarborCar::Tick(float Seconds){
     bool Talk=Pad.talk || PC->WasInputKeyJustPressed(EKeys::Q);
     bool Vehicle=Pad.vehicle || PC->WasInputKeyJustPressed(EKeys::E);
 #if WITH_EDITOR
+    if(WharfTour){
+        Seconds=1.f/bw::wharfTour::rate;
+        const auto Keys=WharfLoop?bw::wharfTour::loop(Drive):bw::wharfTour::sample(FrameCount,Drive,Foot);
+        Input=Keys.drive;WalkControl=Keys.foot;
+        Vehicle=Keys.vehicle;Talk=false;
+    }
     if(EncounterFrame>=0){
         Seconds=1.f/30.f;
         if(bw::encounterRun::cut(EncounterFrame)){
@@ -898,6 +1043,12 @@ void AHarborCar::Tick(float Seconds){
     }
 #endif
     const int PriorPortrait=Portrait;
+    const bool LensChanged=Drive.wharf && Foot.active && !Vehicle && !Replay && !Pad.reset
+        && (Pad.eyes || PC->WasInputKeyJustPressed(EKeys::C));
+    if(LensChanged){
+        FirstPerson=!FirstPerson;
+        CameraBoom={};
+    }
     if(Pad.reset && Portrait>=0){Portrait=-1;}
     else if(BenchmarkSeconds<=0 && (StartRace || Replay || Pad.reset || PC->WasInputKeyJustPressed(EKeys::R))){
         RunSummary.Reset();
@@ -1006,7 +1157,7 @@ void AHarborCar::Tick(float Seconds){
         if(DriverBody)DriverBody->Pose(DriverMotion.update(Foot,Drive.time,Seconds,Actions.greet,Actions.aim),Drive.time,1,false);
         if(Foot.stepped){
             Synth.heel=.44+.43*bw::limit(Foot.speed/3.8,0.,1.);
-            Synth.sole=bw::gravel(Foot.pose.x,Foot.pose.y)?.96:.34;
+            Synth.sole=Drive.wharf?(bw::wharfCurb(Foot.pose.x,Foot.pose.y)>0?.32:.45):bw::gravel(Foot.pose.x,Foot.pose.y)?.96:.34;
         }
     }
     const int DoorSlot=Foot.entrySlot(Drive);
@@ -1020,13 +1171,33 @@ void AHarborCar::Tick(float Seconds){
     if(RaceMarks->IsVisible()!=Drive.race.active)RaceMarks->SetVisibility(Drive.race.active);
     Synth.carGain=Foot.active?.58/(1.+.34*std::hypot(Foot.pose.x-Drive.car.x,Foot.pose.y-Drive.car.y)):1.;
     if(Drive.race.finished())Synth.carGain=0.;
+    Synth.ambience.listen(Drive);
+#if WITH_EDITOR
+    if(WharfReel){
+        const auto Mic=bw::wharfReel::sample(FrameCount).eye;
+        Synth.ambience.listenAt(Drive,{Mic.x,Mic.y,0.});
+        Synth.carGain=.41/(1.+.29*std::hypot(Mic.x-Drive.car.x,Mic.y-Drive.car.y));
+        Synth.heel=Synth.sole=Synth.footVelocity=Synth.footLow=0.;
+    }
+#endif
     if(Footprints)Footprints->Refresh(Drive,Places,DriverMotion);
     auto Place=[](USceneComponent* Part,bw::Pose P,double Z){
         Part->SetWorldLocationAndRotation({P.x*100,P.y*100,Z*100},FRotator(0,P.yaw*180/bw::pi,0));
     };
     Place(GetRootComponent(),Drive.car,Drive.elevation);
+    TArray<uint8>* RecordedPCM=nullptr;
+    int32 FrameSamples=0;
+#if WITH_EDITOR
+    if(WharfTour && FrameCount<(WharfLoop?bw::wharfTour::circuitFrames:bw::wharfTour::frames)){
+        // Exactly one block per simulated tick, independent of GPU frame
+        // time or whether the offscreen host has a physical audio device.
+        static_assert(bw::MotorState::rate%bw::wharfTour::rate==0);
+        RecordedPCM=&TourPCM;
+        FrameSamples=bw::MotorState::rate/bw::wharfTour::rate;
+    }
+#endif
     MotorSound(MotorAudio,Drive.rpm,Drive.gear<0?-Input.pedal:Input.pedal,Drive.speed,
-               Drive.slip,Drive.handbrake,Drive.shift,Synth,Drive.impact,Drive.impactSpeed,&Drive);
+               Drive.slip,Drive.handbrake,Drive.shift,Synth,Drive.impact,Drive.impactSpeed,&Drive,RecordedPCM,FrameSamples);
     const double Ease=1.-FMath::Exp(-9.*Seconds);
     Lean+=(bw::limit(Drive.yawRate*Drive.speed*.225,-3.,3.)-Lean)*Ease;
     Dive+=(bw::limit(Drive.acceleration*.132,-1.6,1.1)-Dive)*Ease;
@@ -1043,7 +1214,8 @@ void AHarborCar::Tick(float Seconds){
     const double Azimuth=Drive.car.yaw+ViewYaw*bw::pi/180.;
     for(double R=2.9;R<Boom;R+=.3){
         const double X=Drive.car.x-R*std::cos(Azimuth),Y=Drive.car.y-R*std::sin(Azimuth);
-        if(bw::lateral(X,Y)<-8.95 || (X>23 && X<97 && Y<-129.8)){
+        if(Drive.wharf?!bw::wharfClear(X,Y,!Drive.race.active && !Drive.demo):
+           bw::lateral(X,Y)<-8.95 || (X>23 && X<97 && Y<-129.8)){
             Boom=R-.24;
             break;
         }
@@ -1061,10 +1233,12 @@ void AHarborCar::Tick(float Seconds){
 #endif
     if(Foot.active || ((CarView.active || CameraBoom.trackingCar()) && Portrait<0)){
         const double Degrees=180./bw::pi;
-        const auto Shot=Foot.active?CameraBoom.walk(Drive,Foot,Seconds,H>0?double(W)/H:1.78):
+        const bool Eyes=Foot.active && FirstPerson;
+        const auto Shot=Eyes?CameraBoom.eyes(Foot,Seconds,H>0?double(W)/H:1.78):
+            Foot.active?CameraBoom.walk(Drive,Foot,Seconds,H>0?double(W)/H:1.78):
             CameraBoom.car(Drive,ViewYaw/Degrees+CarView.yaw,CarView.pitch,Seconds);
         if(DriverBody)DriverBody->Show(Shot.showPlayer);
-        Follow->SetWorldLocationAndRotation(WorldPoint(Shot.eye),FRotator(Shot.pitch*Degrees,Shot.yaw*Degrees,0.));
+        Follow->SetWorldLocationAndRotation(WorldPoint(Shot.eye),FRotator(Shot.pitch*Degrees,Shot.yaw*Degrees,Eyes?Foot.roll*Degrees*.43:0.));
         Follow->FieldOfView=float(Shot.fov);
         if(!Foot.active && !CarView.active && Shot.arm>7.285)CameraBoom={};
     }else if(Portrait>=0){
@@ -1117,6 +1291,46 @@ void AHarborCar::Tick(float Seconds){
             if(View==4)RoomFrame=-1;
         }
     }
+    if(WharfTour){
+        if(WharfReel){
+            auto Shot=bw::wharfReel::sample(FrameCount);
+            const auto Aim=WorldPoint(Shot.target-Shot.eye).Rotation();
+            Shot.eye.z+=float(bw::wharfGrade(Shot.eye.x,Shot.eye.y));
+            Follow->SetWorldLocationAndRotation(WorldPoint(Shot.eye),Aim);
+            Follow->FieldOfView=float(Shot.fov);
+            if(Shot.cut && PC)
+                if(PC->PlayerCameraManager)PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+        }
+        const int32 End=WharfLoop?bw::wharfTour::circuitFrames:bw::wharfTour::frames;
+        // Re-check a particular shot at full frame rate, retaining the
+        // full simulation and audio before and after the specified range.
+        const bool SaveTick=WharfFilm?(FrameCount>=WharfFirst && FrameCount<WharfEnd):FrameCount%30==29;
+        if(FrameCount<End && SaveTick){
+            const auto File=TourFolder/FString::Printf(TEXT("Play-%04d.%s"),FrameCount,WharfBitmap?TEXT("bmp"):TEXT("png"));
+            FScreenshotRequest::RequestScreenshot(File,false,false,false,FIntRect(),true);
+        }
+        const auto& P=Foot.active?Foot.pose:Drive.car;
+        if(FrameCount%30==29){
+            UE_LOG(LogTemp,Display,TEXT("Wharf control sample %04d %s %.3f %.3f %.3f %.3f"),
+                FrameCount,Foot.active?TEXT("walk"):TEXT("drive"),P.x,P.y,P.yaw,Foot.active?Foot.speed:Drive.speed);
+        }
+        if(FrameCount==End+3){
+            const bool SoundComplete=TourPCM.Num()==End*(bw::MotorState::rate/bw::wharfTour::rate)*sizeof(int16)
+                && FFileHelper::SaveArrayToFile(TourPCM,*(TourFolder/TEXT("Wharf.s16le")));
+            if(SoundComplete && WharfLoop && !Foot.active && !Drive.hits && !Drive.personHits &&
+               !Drive.demo && !Drive.race.active && P.x>70. && P.x<86. && P.y<0. && P.y>-3.){
+                UE_LOG(LogTemp,Display,TEXT("Wharf free drive complete"));
+            }else if(SoundComplete && !WharfLoop && Foot.active && Drive.parked && P.x<0 && P.y<-4 && Drive.car.x>24 && Drive.car.x<28){
+                UE_LOG(LogTemp,Display,TEXT("Wharf drive and walk complete"));
+            }else{
+                UE_LOG(LogTemp,Error,TEXT("Wharf tour did not finish cleanly"));
+            }
+            FPlatformMisc::RequestExit(false);
+        }
+    }
+    if(WharfReview){
+        #include "WharfReview.inl"
+    }
     if(CaptureStage==17 || CaptureStage==18){
         const FVector Eye=CaptureStage==17?FVector(455,415,119):FVector(3210,741,166);
         const FVector Subject=CaptureStage==17?FVector(869,238,74):FVector(4210,1165,226);
@@ -1131,17 +1345,17 @@ void AHarborCar::Tick(float Seconds){
             const auto L=Probes.sample({Location.X,Location.Y,Location.Z});
             return .213f*L.x+.715f*L.y+.072f*L.z;
         };
-        bool Cut=FrameCount==0 || PriorPortrait!=Portrait;
+        bool Cut=FrameCount==0 || PriorPortrait!=Portrait || LensChanged;
 #if WITH_EDITOR
         Cut|=RoomFrame>=0 && RoomFrame%12==1;
 #endif
         const auto Dir=Follow->GetForwardVector();
         const bw::V Eye(Origin.X,Origin.Y,Origin.Z),Ray(Dir.X,Dir.Y,Dir.Z);
         Cut=CameraOptics.step(Eye,Ray,Follow->FieldOfView,Drive.speed,!Foot.active && Portrait<0,
-                      SunMap.visibility(Eye),Seconds,Cut);
+                      SunMap.visibility(Eye),Seconds,Cut,Drive.wharf);
         if(Cut && PC->PlayerCameraManager)PC->PlayerCameraManager->SetGameCameraCutThisFrame();
         auto& Post=Follow->PostProcessSettings;
-        Post.AutoExposureBias=Meter.step(Origin.X,Origin.Y,Lux(Origin),Lux(Aim),Portrait>=0,Seconds,Cut)+CameraOptics.compensation;
+        Post.AutoExposureBias=Meter.step(Origin.X,Origin.Y,Lux(Origin),Lux(Aim),Portrait>=0,Seconds,Cut,Drive.wharf)+CameraOptics.compensation;
         Post.BloomIntensity=CameraOptics.bloom;
         Post.MotionBlurAmount=CameraOptics.shutter;
     }
@@ -1219,7 +1433,7 @@ void AHarborCar::Tick(float Seconds){
         if(!Visible)continue;
         const bool Player=Slot==0;
         const auto P=Player?Drive.car:Drive.trafficPose(Slot-1);
-        const auto Plane=Player?bw::Drive::RoadPlane{}:bw::Drive::trafficPlane(P);
+        const auto Plane=Player?bw::Drive::RoadPlane{}:bw::Drive::trafficPlane(P,Drive.wharf);
         const bool Brake=Player?(!Drive.demo && !Drive.parked && (Input.pedal*Drive.speed<0 || Drive.handbrake>.1)):
                                 Drive.trafficBrake(Slot-1);
         Actors[Id]->SetWorldLocationAndRotation({P.x*100,P.y*100,(Player?Drive.elevation:Plane.height)*100},
@@ -1235,11 +1449,9 @@ void AHarborCar::Tick(float Seconds){
             CoupeBody->Update(Drive.damage[Slot],Drive.dents[Slot]);
             if(Paint){
                 const auto Irr=Probes.sample({P.x,P.y,.85+(Player?Drive.elevation:Plane.height)});
-                const double Station=bw::runoff::station(P.x,P.y);
-                const double Yaw=bw::route(Station).yaw;
+
                 Paint->SetVectorParameterValue(TEXT("PortIrradiance"),FLinearColor(Irr.x,Irr.y,Irr.z));
-                Paint->SetVectorParameterValue(TEXT("PortStation"),FLinearColor(Station/bw::runoff::spacing,
-                    bw::lateral(P.x,P.y),std::cos(Yaw),std::sin(Yaw)));
+                Paint->SetVectorParameterValue(TEXT("PortStation"),ReflectionFrame(P,Drive.wharf));
                 if(Cockpit)Cockpit->Update(Drive,Slot,*CoupeBody,DriverBody.Get());
             }
             if(Paint && Braking!=Brake){
@@ -1278,14 +1490,36 @@ void AHarborCar::Tick(float Seconds){
         }
         Objects[i]->SetWorldLocationAndRotation(Pivot,Roll);
     }
+    if(QuayBirds)QuayBirds->Move(Drive.time);
     if(Water)Water->Tick(Boats,Drive.time,Follow->GetComponentLocation(),Follow->GetForwardVector());
-    Rotor->SetWorldLocationAndRotation(WorldPoint(bw::wheelHub()),FRotator(0,bw::wheelYaw*ToDeg,-bw::wheelPhase(Drive.time)*ToDeg));
-    for(int i=0;i<bw::gondolaCount;i++)
-        Pods[i]->SetWorldLocationAndRotation(WorldPoint(bw::gondolaPivot(i,Drive.time)),FRotator(0,bw::wheelYaw*ToDeg,0));
+    for(auto* PCC:{Streetcar,InboundPCC})
+        if(PCC && PCC->IsVisible()!=(!Drive.race.active && !Drive.demo))
+            PCC->SetVisibility(!Drive.race.active && !Drive.demo,true);
+    if(Drive.wharf){
+        for(int Axis=0;Axis<2;++Axis){
+            const auto Active=bw::wharfSignals::aspect(Drive.time,Axis!=0,Drive.demo || Drive.race.active);
+            for(int Lamp=0;Lamp<3;++Lamp){
+                auto* Light=Signals[Axis][Lamp];
+                const bool On=Lamp==int(Active);
+                if(Light && Light->IsVisible()!=On)Light->SetVisibility(On);
+            }
+        }
+    }
+    if(Drive.wharf && Rotor){
+        namespace Star=bw::wharf::star;
+        Rotor->SetWorldLocationAndRotation(WorldPoint(Star::hub()),FRotator(0,Star::yaw*ToDeg,-Star::phase(Drive.time)*ToDeg));
+        for(int i=0;i<Star::count;++i)
+            Pods[i]->SetWorldLocationAndRotation(WorldPoint(Star::world(Star::pivot(i,Drive.time))),FRotator(0,Star::yaw*ToDeg,0));
+    }else if(Rotor){
+        Rotor->SetWorldLocationAndRotation(WorldPoint(bw::wheelHub()),FRotator(0,bw::wheelYaw*ToDeg,-bw::wheelPhase(Drive.time)*ToDeg));
+        for(int i=0;i<bw::gondolaCount;i++)
+            if(Pods[i])Pods[i]->SetWorldLocationAndRotation(WorldPoint(bw::gondolaPivot(i,Drive.time)),FRotator(0,bw::wheelYaw*ToDeg,0));
+    }
     ++FrameCount;
     const auto Eye=Follow->GetComponentLocation();
     const auto Forward=Follow->GetForwardVector();
-    if(WetStreet)FBWWetStreet::Update(WetStreet,Drive,Probes,Eye,Forward,Quality,Foot,DriverMotion,
+    #include "WharfWindow.inl"
+    for(auto* RoadMaterial:{WetStreet,WetSetts})if(RoadMaterial)FBWWetStreet::Update(RoadMaterial,Drive,Probes,Eye,Forward,Quality,Foot,DriverMotion,
         !Drive.demo && !Drive.parked && (Input.pedal*Drive.speed<0 || Drive.handbrake>.1));
     for(int i=0;i<bw::Drive::maxPeople;++i){
         const int Style=bw::Drive::personStyle(i);
@@ -1306,11 +1540,18 @@ void AHarborCar::Tick(float Seconds){
         const auto P=Drive.personPose(i);
         const double Dx=P.x-Eye.X*.01,Dy=P.y-Eye.Y*.01;
         // Root motion runs every frame. Stagger distant skinning work only.
-        if(bw::updateStride(FrameCount,i,Dx*Dx+Dy*Dy,Dx*Forward.X+Dy*Forward.Y))
+        if(People[i]->ShouldPose(FrameCount,i,Dx*Dx+Dy*Dy,Dx*Forward.X+Dy*Forward.Y,Drive.wharf))
             People[i]->Pose(bw::personGait(Drive,i),Drive.time,Style,i==Portrait,Eye);
         else People[i]->Move(P,Drive.personGround(i));
     }
     const int Period=FMath::Clamp(FMath::RoundToInt(.22f/FMath::Max(Seconds,.001f)),3,24);
+    bw::GuestFocus Focus;
+    if(Drive.wharf){
+        for(int i=0;i<Guests.Num();i++){
+            const double Dx=Places[i].X-Eye.X*.01,Dy=Places[i].Y-Eye.Y*.01;
+            Focus.consider(i,Dx*Dx+Dy*Dy,Dx*Forward.X+Dy*Forward.Y,Guests[i]->GuestClock.focused);
+        }
+    }
     for(int i=0;i<Guests.Num();i++){
         const auto& P=Places[i];
         const double Dx=P.X-Eye.X*.01,Dy=P.Y-Eye.Y*.01;
@@ -1318,8 +1559,13 @@ void AHarborCar::Tick(float Seconds){
         const double Range2=Dx*Dx+Dy*Dy;
         if(Range2>=24.*24. || Dx*Forward.X+Dy*Forward.Y<=-14.)continue;
         const bool Reacting=Guests[i]->Observe(Drive,16+i);
-        const int Interval=Reacting && Range2<14.*14.?FMath::Max(1,Period/3):Period;
-        if((i+FrameCount)%Interval==0)Guests[i]->Idle(Drive.time,16+i);
+        if(Drive.wharf){
+            if(Guests[i]->GuestClock.sample(Drive.time,FrameCount,i,Focus.has(i),Reacting,Range2))
+                Guests[i]->Idle(Drive.time,16+i,true);
+        }else{
+            const int Interval=Reacting && Range2<14.*14.?FMath::Max(1,Period/3):Period;
+            if((i+FrameCount)%Interval==0)Guests[i]->Idle(Drive.time,16+i,false);
+        }
     }
     // Measure wall-clock tick intervals separately from capped simulation time.
     const double Now=FPlatformTime::Seconds();
@@ -1418,7 +1664,7 @@ void AHarborOverlay::DrawHUD(){
         for(int i=1;i<=6;++i)if(D.isTheft(i) && D.readyToEnter(i)){
             const auto Other=D.trafficPose(i-1);
             const double Distance=std::hypot(Other.x-P.x,Other.y-P.y);
-            if(Distance<Best && bw::OnFoot::connected(bw::physics::at(P),bw::physics::at(Other))){
+            if(Distance<Best && bw::OnFoot::connected(bw::physics::at(P),bw::physics::at(Other),D.wharf)){
                 Best=Distance;
                 Slot=i;
             }
@@ -1449,7 +1695,7 @@ void AHarborOverlay::DrawHUD(){
             const auto Tint=i*7200<22*D.rpm?(i>=19?FLinearColor(1,.06,.03):Accent):FLinearColor(.36,.38,.4,.52);
             DrawRect(Tint,X+(-72+i*6.55f)*S,Base+41*S,5.15*S,2.6*S);
         }
-        if(bw::gravel(D.car.x,D.car.y))Center(TEXT("GRAVEL"),X,Base-15*S,1.12,White);
+        if(!D.wharf && bw::gravel(D.car.x,D.car.y))Center(TEXT("GRAVEL"),X,Base-15*S,1.12,White);
         else if(D.speed>6 && FMath::Abs(D.slip)>.13)
             Center(FString::Printf(TEXT("SLIDE   %d°"),int(FMath::Abs(D.slip)*180/bw::pi)),X,Base-15*S,1.15,Accent);
     }
@@ -1533,6 +1779,8 @@ void AHarborOverlay::DrawHUD(){
         Tag(Menu::reset,D.race.active?TEXT("Retry"):Close?TEXT("Drive"):TEXT("Reset"),Close?Icon::Drive:Icon::Reset);
         if(Car->CanRace())Tag(Menu::race,TEXT("Race"),Icon::Flag);
         if(Car->ExitAvailable)Tag(Menu::exit,TEXT("Exit car"),Icon::Exit);
+        if(Walking && D.wharf)
+            Tag(Menu::street,Car->FirstPerson?TEXT("Follow"):TEXT("Eyes"),Icon::Camera);
         if(!D.race.active && !Walking && FMath::Abs(D.speed)<.2)
             Tag(Menu::street,Close?(Car->Portrait==7?TEXT("Drive"):TEXT("Next")):TEXT("Street"),
                 Close?(Car->Portrait==7?Icon::Drive:Icon::Next):Icon::Camera);
@@ -1603,7 +1851,7 @@ void AHarborOverlay::DrawHUD(){
     }
     if(Walking){
         if(Car->EnterAvailable)Tag(.5,Car->StealAvailable?TEXT("E   STEAL CAR"):TEXT("E   ENTER CAR"));
-        Center(TEXT("WASD   MOVE      SHIFT   RUN      MOUSE   LOOK"),W*.215,H-49*S,1.06,White);
+        Center(D.wharf?TEXT("WASD   MOVE      SHIFT   RUN      C   VIEW"):TEXT("WASD   MOVE      SHIFT   RUN      MOUSE   LOOK"),W*.215,H-49*S,1.06,White);
         Tag(.80,TEXT("Q   TALK"));
         return;
     }

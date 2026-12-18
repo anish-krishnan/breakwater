@@ -13,7 +13,12 @@ public:
     static constexpr float stepXY=.8f,stepZ=.66f;
     static constexpr float minX=-68.f,minY=-135.f,minZ=.42f;
     static constexpr uint32_t version=0x42575001u;
-    static V center(int i){
+    bool wharf=false;
+    static V center(int i,bool sf=false){
+        if(sf){
+            const double x=i%width-160.,y=i/width%height-50.;
+            return {x,y,wharfGrade(x,y)+minZ+(i/(width*height))*stepZ};
+        }
         return {minX+(i%width)*stepXY,minY+(i/width%height)*stepXY,minZ+(i/(width*height))*stepZ};
     }
     static uint32_t checksum(const uint8_t* data,size_t count){
@@ -33,9 +38,9 @@ public:
     }
     V sample(V pos)const{
         if(bytes.empty())return {1,1,1};
-        const float x=(pos.x-minX)/stepXY,y=(pos.y-minY)/stepXY;
+        const float x=wharf?pos.x+160.f:(pos.x-minX)/stepXY,y=wharf?pos.y+50.f:(pos.y-minY)/stepXY;
         if(!(x>=0 && x<=width-1 && y>=0 && y<=height-1 && std::isfinite(pos.z)))return {1,1,1};
-        const float z=float(limit((pos.z-minZ)/stepZ,0.,layers-1));
+        const float z=float(limit((pos.z-(wharf?wharfGrade(pos.x,pos.y):0.)-minZ)/stepZ,0.,layers-1));
         const int i=std::min(int(x),width-2),j=std::min(int(y),height-2),k=std::min(int(z),layers-2);
         const auto* base=bytes.data()+3*(i+width*(j+height*k));
         auto row=[&](int offset){

@@ -9,7 +9,7 @@
         const TCHAR* Places[]={TEXT("1ST"),TEXT("2ND"),TEXT("3RD"),TEXT("4TH")};
         if(Race.finished()){
             Panel(Mid,H*.40f,320*S,138*S,22*S);
-            Center(TEXT("HARBOR CIRCUIT"),Mid,H*.40f-44*S,1.17,Accent);
+            Center(D.wharf?TEXT("WHARF CIRCUIT"):TEXT("HARBOR CIRCUIT"),Mid,H*.40f-44*S,1.17,Accent);
             Center(Place==1?TEXT("YOU WIN"):Places[Place-1],Mid,H*.40f-4*S,3.16,White);
             Center(FString::Printf(TEXT("%d LAPS     /     %s"),Circuit::laps,*Time),Mid,H*.40f+41*S,1.32,White);
         }else{
@@ -20,15 +20,15 @@
             for(float X:{-74.f,48.f})DrawRect(FLinearColor(1,1,1,.26),Mid+X*S,Top-10*S,S,20*S);
 
             // Same rounded rectangle and finish station as the physical road.
-            const float MX=W*Menu::reset,MY=Top+79*S,K=.54f*S;
+            const float MX=W*Menu::reset,MY=Top+79*S,K=(D.wharf?.435f:.54f)*S;
             Panel(MX,MY,154*S,86*S,17*S);
-            HarborHUD::Round(Canvas,MX,MY,224*K,100*K,22*K,FLinearColor(.38,.46,.54),4*S);
-            const float LineX=MX+(bw::route(Circuit::line).x-60)*K;
-            DrawRect(White,LineX-S,MY+50*K-7*S,2*S,14*S);
+            HarborHUD::Round(Canvas,MX,MY,(D.wharf?292:224)*K,(D.wharf?105:100)*K,(D.wharf?10:22)*K,FLinearColor(.38,.46,.54),4*S);
+            const float LineX=MX+(D.wharf?bw::wharfPath::startX:bw::route(Circuit::line).x-60)*K;
+            DrawRect(White,LineX-S,MY+(D.wharf?-52.5:50.)*K-7*S,2*S,14*S);
             for(int I=Circuit::rivals;I>=0;--I){
                 if(Race.stamp[I])continue;
                 const auto P=I?D.trafficPose(I-1):D.car;
-                const float X=MX+(P.x-60)*K,Y=MY+(P.y+50)*K,R=(I?3.65f:5.f)*S;
+                const float X=MX+(P.x-(D.wharf?0:60))*K,Y=MY+(P.y+(D.wharf?-52.5:50.))*K,R=(I?3.65f:5.f)*S;
                 HarborHUD::Round(Canvas,X,Y,2*R+3*S,2*R+3*S,R+1.5f*S,Ink);
                 FLinearColor Dot=Accent;
                 if(I){
@@ -40,18 +40,18 @@
             if(Race.lights || D.time<.85){
                 const float Y=H*.315f;
                 Panel(Mid,Y,202*S,86*S,18*S);
-                Center(TEXT("HARBOR CIRCUIT"),Mid,Y-23*S,1.04,White);
+                Center(D.wharf?TEXT("WHARF CIRCUIT"):TEXT("HARBOR CIRCUIT"),Mid,Y-23*S,1.04,White);
                 Center(Race.lights?FString::FromInt(Race.countdown()):FString(TEXT("GO!")),
                        Mid,Y+12*S,2.75,Race.lights?Accent:FLinearColor(.24,1.,.52));
             }else{
-                const double Bend=Circuit::approach(bw::circuit::station(D.car.x,D.car.y));
-                const double Left=Circuit::finish-Race.distance[0];
+                const double Bend=D.wharf?bw::wharfApproach(bw::wharfStation(D.car.x,D.car.y)):Circuit::approach(bw::circuit::station(D.car.x,D.car.y));
+                const double Left=Race.lapLength()*Circuit::laps-Race.distance[0];
                 FString Cue;
                 if(Race.backwards>3.)Cue=TEXT("WRONG WAY");
                 else if(Left<40.)Cue=TEXT("FINISH");
                 else if(D.speed>14. && Bend<(D.speed*D.speed-144.)/17.+D.speed*.32)Cue=TEXT("BRAKE");
                 else if(Bend>0. && Bend<=60.)Cue=FString::Printf(TEXT("LEFT   %d m"),int(FMath::CeilToInt(Bend)));
-                else if(Race.lap()==Circuit::laps && Left>bw::length-35.)Cue=TEXT("FINAL LAP");
+                else if(Race.lap()==Circuit::laps && Left>Race.lapLength()-35.)Cue=TEXT("FINAL LAP");
                 if(!Cue.IsEmpty()){
                     Panel(Mid,Top+49*S,144*S,34*S,14*S);
                     Center(Cue,Mid,Top+49*S,1.16,Accent);

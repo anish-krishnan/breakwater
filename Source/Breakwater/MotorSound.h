@@ -6,13 +6,13 @@
 
 static void MotorSound(UAudioComponent* Audio, double Rpm, double Pedal, double SpeedMS,
                        double SlipRadians, double Handbrake, double ShiftRemaining, bw::MotorState& S,
-                       double Impact=0.,double ImpactSpeed=0.,const bw::Drive* Sim=nullptr){
-    if(!IsValid(Audio))return;
-    auto* Wave=Cast<USoundWaveProcedural>(Audio->GetSound());
-    if(!Wave)return;
+                       double Impact=0.,double ImpactSpeed=0.,const bw::Drive* Sim=nullptr,
+                       TArray<uint8>* RecordedPCM=nullptr,int32 FrameSamples=0){
+    auto* Wave=IsValid(Audio)?Cast<USoundWaveProcedural>(Audio->GetSound()):nullptr;
+    if(!RecordedPCM && !Wave)return;
     // Fill only what was consumed. No render-thread callback holds a pointer to the pawn.
     constexpr int32 Chunk=1024, Target=4608;
-    int32 Needed=Target-Wave->GetAvailableAudioByteCount()/int32(sizeof(int16));
+    int32 Needed=RecordedPCM?FrameSamples:Target-Wave->GetAvailableAudioByteCount()/int32(sizeof(int16));
     const bool Changing=ShiftRemaining>0.;
     if(Changing&&!S.shifting)S.thump=1.;
     S.shifting=Changing;
@@ -134,10 +134,13 @@ static void MotorSound(UAudioComponent* Audio, double Rpm, double Pedal, double 
                 const double Envelope=FMath::Min3(1.,T*22.,(Duration-T)*120.);
                 Signal=.24*Envelope*FMath::Sin(2.*bw::pi*(S.startLight?660.:990.)*T);
             }
-            const double Mix=Signal+S.gain*(S.distanceGain*(Engine+Road+Surface+Shift+Tires*(1.-.9*Dirt)+Collision)+StepSound);
+            const double Mix=Signal+S.gain*(S.distanceGain*(Engine+Road+Surface+Shift+Tires*(1.-.9*Dirt)+Collision)+StepSound+S.ambience.sample());
             Buffer[J]=int16(32000.*Mix/(1.+FMath::Abs(Mix)));
         }
-        Wave->QueueAudio(reinterpret_cast<const uint8*>(Buffer),Count*int32(sizeof(int16)));
+        const uint8* Bytes=reinterpret_cast<const uint8*>(Buffer);
+        const int32 Size=Count*int32(sizeof(int16));
+        if(RecordedPCM)RecordedPCM->Append(Bytes,Size);
+        else Wave->QueueAudio(Bytes,Size);
         Needed-=Count;
     }
 }

@@ -2,6 +2,20 @@
 
 Breakwater is an open-world driving game for iPhone built with Unreal Engine 5.9. We precompute how light interacts with the waterfront, then let the phone work out what changes as you drive.
 
+## Fisherman’s Wharf
+
+Start with `./Scripts/unreal.sh`. You face west on Jefferson Street opposite
+Boudin. Turn left at Taylor to reach Beach, or continue past the plaza and
+turn at Jones. Follow Beach east, turn at Mason and return on Jefferson.
+Stop and press **E** or tap **Exit Car** to walk. Press **C** or tap
+**Eyes** to see the streets at eye level. Press **C** again or tap **Follow**
+to switch back to the chase camera. The Wharf buildings are
+exterior sets. The two-block district is a playable reconstruction in progress.
+
+[Map, sources, capture commands and accuracy limits](WHARF.md) ·
+[Build and controls](DEVELOPMENT.md). Use `./Scripts/unreal.sh harbor` to
+play the original Harbor.
+
 ## Reflections that follow the car
 
 Storefronts slide across the hood as you turn. We capture the street from 128 points along the route, then blend the two nearest views in the [car paint](Content/Python/vehicle.py) and [wet asphalt](Content/Python/runoff.py) shaders. Both adjust for perspective as you steer. The coupe adds the two nearest vehicles as moving silhouettes in the paint and glass. Puddles also pick up two nearby vehicles and one pedestrian from their live positions, down to brake lights and foot placement.

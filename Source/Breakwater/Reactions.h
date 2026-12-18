@@ -1,5 +1,6 @@
 #pragma once
 #include "Life.h"
+#include "WharfVisitors.h"
 #include "BindPose.h"
 
 namespace bw {
@@ -50,6 +51,15 @@ struct Witness {
 };
 
 namespace life {
+// Standing patrons use the normal guest registry. The player can address
+// them and both the orbit camera and walker respect their footprints.
+// Space the pairs around the accessible paths, clear of the table ends,
+// shop thresholds, pedestrian tracks and the crossing into the plaza.
+inline void wharfPatrons(){
+    for(const auto& site:visitors::places)
+        addPatron(site.x,site.y,wharfGround(site.x,site.y),site.yaw,site.look);
+}
+
 // Conversational gestures are applied only above the hips. Keep the IK
 // solution intact, including while a walker turns at the end of a path.
 inline void reply(Gait& g,int style,double side,double weight,double beat){
@@ -121,6 +131,31 @@ inline void socialize(Gait& g,const Drive& d,int i){
     }
 }
 
+// Keep the measured stride and shoe contacts. Some walkers lean into
+// their pace or swing one arm less than the other. At a pause, let the
+// shoulders settle independently of the now stationary stride clock.
+inline void carriage(Gait& g,const Drive::Pedestrian& walker,int id,double time){
+    if(id<8 || id>=Drive::walkerTotal || g.plant!=0.)return;
+    const double weight=1.-smooth(std::max({walker.fall,2.*walker.brace,g.attention,
+                                           walker.conversation*2.,g.socialSmile*2.}));
+    if(weight<=0.)return;
+    const double quiet=smooth(walker.standing);
+    const double ease=std::sin((.59+.04*(id%7))*time+id*2.399963);
+    const double emphasis=((id*5)%11-5)*.2;
+    const double tilt=weight*(-.73+2.35*emphasis+.52*ease-quiet*.87);
+    auto& chest=g.bones[11];
+    chest.pitch+=tilt;
+    chest.roll+=weight*(.34*((id*7)%9-4)+(.34+quiet*1.65)*ease);
+    g.lookPitch+=weight*(.91*((id*5)%7-3)+1.03*ease)-tilt*.73;
+    for(int side=0;side<2;side++){
+        const double handedness=(side?1.:-1.)*(id%3==1?-1.:1.);
+        const double scale=.095*emphasis+.076*handedness-.048;
+        auto& arm=g.bones[3+side];
+        arm.pitch+=weight*(scale*(arm.pitch+9.)+1.22*handedness)-tilt*.64;
+        g.bones[7+side].pitch+=weight*(2.15*handedness-4.16*emphasis+quiet*ease*2.);
+    }
+}
+
 // The counter separates the two people by 2.37 m. Both look up from
 // the till to acknowledge one another before the server answers. The
 // lower body stays on the foot targets of the approach and departure.
@@ -151,17 +186,36 @@ inline Gait serve(int i,double time){
 }
 
 inline Gait personGait(const Drive& drive,int i){
-    if(Drive::atCounter(i))return life::serve(i,drive.time);
+    if(!drive.wharf && Drive::atCounter(i))return life::serve(i,drive.time);
     const auto& p=drive.people[i];
     if(i>=Drive::walkerTotal){
         Gait result=gait(Drive::personStyle(i),p.strideTime,&p,drive.personGround(i));
         life::socialize(result,drive,i);
         return result;
     }
+    // Sample the same district and the same personal clock as the simulation.
+    // A Wharf walker on the authored track can plant each foot in world space
+    // through a turn. During a detour use the reactive local-space IK instead.
+    if(drive.wharf){
+        const auto path=drive.personRoute(i,p.pathTime);
+        const auto offset=physics::at(path)-physics::at(p.pose);
+        const bool track=p.strideTime==p.pathTime && !p.standing && !p.brace && !p.fall
+            && offset.dot(offset)<1.e-8 && std::abs(std::remainder(p.pose.yaw-path.yaw,2.*pi))<.001;
+        auto walker=gait(i,p.strideTime,&p,drive.personGround(i),track);
+        if(track){
+            const double future=drive.personRoute(i,p.pathTime+.115).yaw;
+            walker.turnLead=limit(std::remainder(future-p.pose.yaw,2.*pi)*life::degrees,-15.,15.);
+        }
+        life::socialize(walker,drive,i);
+        life::carriage(walker,p,i,drive.time);
+        return walker;
+    }
     const bool strolling=!p.active || (!p.standing && !p.conversation &&
         p.strideTime==p.pathTime && p.brace==0 && p.attention==0 && p.fall==0 &&
         (physics::at(p.pose)-physics::at(stroll(i,p.pathTime))).magnitude()<.001);
     Gait g=strolling?gait(i,p.active?p.pathTime:drive.time):gait(i,p.strideTime,&p,drive.personGround(i));
+    const double future=drive.personRoute(i,(p.active?p.pathTime:drive.time)+.115).yaw;
+    g.turnLead=limit(std::remainder(future-g.root.yaw,2.*pi)*life::degrees,-15.,15.);
     life::socialize(g,drive,i);
     return g;
 }

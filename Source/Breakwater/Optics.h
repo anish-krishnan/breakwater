@@ -13,14 +13,14 @@ struct Optics {
         const float t=std::clamp(a,0.f,1.f);
         return t*t*(3.f-2.f*t);
     }
-    bool step(V eye,V forward,float fov,float velocity,bool driving,float visible,float dt,bool cut){
+    bool step(V eye,V forward,float fov,float velocity,bool driving,float visible,float dt,bool cut,bool sf=false){
         const auto delta=eye-previous;
         cut|=!ready || SolarVisibility::project(delta,delta)>36.f ||
             SolarVisibility::project(direction,forward)<.68f;
         ready=true;
         previous=eye;
         direction=forward;
-        const float alignment=SolarVisibility::project(forward,SolarVisibility::axis());
+        const float alignment=SolarVisibility::project(forward,SolarVisibility::axis(sf));
         const float edge=std::cos(std::clamp(fov,30.f,110.f)*float(pi/360.));
         const float glow=visible*ease((alignment-edge+.05f)/(.99f-edge+.05f));
         auto approach=[&](float& a,float target,float response){

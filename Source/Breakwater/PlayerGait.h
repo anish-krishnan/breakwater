@@ -23,7 +23,7 @@ struct PlayerGait {
 
     // Match a sole contact patch to the ground on either side of a curb.
     // A rising toe is free to leave the surface, the opposite edge stays put.
-    static life::Goal ankle(const Sole& sole,XY root,double heading){
+    static life::Goal ankle(const Sole& sole,XY root,double heading,bool wharf=false){
         const auto axis=facing(sole.yaw);
         const auto local=life::yaw(-heading);
         const auto roll=life::pitch(sole.tilt);
@@ -32,7 +32,7 @@ struct PlayerGait {
         for(const double edge:{-.076,.168}){
             const V rel=roll.apply({edge,0.,-life::ankle});
             const auto point=sole.anchor+axis*edge;
-            height=std::max(height,OnFoot::floorAt(point)-rel.z);
+            height=std::max(height,OnFoot::floorAt(point,wharf)-rel.z);
         }
         const double pivot=sole.tilt>0.?-.076:.168;
         const double shift=pivot-roll.apply({pivot,0.,-life::ankle}).x;
@@ -176,7 +176,7 @@ struct PlayerGait {
         for(int i=0;i<2;i++){
             const double t=phase/(2.*pi)+i*.5;
             stepSole(i,foot,dt,t-std::floor(t),motion.clearance(i,recorded));
-            goals[i]=ankle(soles[i],physics::at(foot.pose),yaw);
+            goals[i]=ankle(soles[i],physics::at(foot.pose),yaw,foot.atWharf);
             hips[i]={0.,i?.089:-.089,0.};
             delta[i]=goals[i].position-pelvis.apply(hips[i])-V(0.,sway,0.);
             const auto v=delta[i];

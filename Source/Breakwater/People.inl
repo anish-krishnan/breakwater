@@ -91,12 +91,29 @@ static CounterVisit counterVisit(int i,double seconds){
     const double yaw=-sign*turn+turn*(outbound?1.:-1.)*speed*speed*(3.-2.*speed);
     return {{x,w.across,yaw},t,stride,1.-speed,{direction*speed*w.speed,0.}};
 }
-static Pose walkRoute(int style,double time){
-    if(atCounter(style))return counterVisit(style,time).pose;
+// Short promenades stay on their side of the intersections. Paired
+// walkers use a second track and retain the same phase when they turn.
+struct WharfWalk { double start,end,y,phase; bool vertical; };
+static constexpr WharfWalk wharfWalks[]={
+    { 71, 92,-10.35,15,false}, { 80,111, 5.71, 8,false}, { 68, 79, 5.71, 9,false}, { 18, 49,-8.96,38,false},
+    {12,45,153.57,17,true}, { 40, 67, 5.55,11,false}, { 16, 38, 6.12,19,false}, { 96,124,-9.47,34,false},
+    {-77,-54, 5.82, 6,false}, {-40,-14,-7.84,35,false}, { 55, 69,-9.285,17,false}, {-133,-98,5.68,28,false},
+    { 14, 31,-13.97,21,false}, {11,79,-6.91,54,true}, { 40,67, 6.39,11.25,false}, {-91,-54,-8.97,17.25,false},
+    { 72, 92,-9.44, 7,false}, { 72, 92,-8.58, 7.3,false}, {-44,-15, 5.72,11,false}, { 18, 49,-9.77,38.1,false},
+    {-77,-54, 6.69,6.18,false}, {-129,-94,-8.99,29,false}, {43,79,139.04,29.25,true}, {48,77,6.94,42,true},
+    { 11, 37,-10.69,14,false}, {-132,-99, 112.74,21,false}, {18,54,96.805,4,false}, {13,38,7.53,12,true},
+    {39,104,112.41,49,false}, { 12, 34,-15.69,21,false}, { 70,95, 4.96,35,false}, {12,85,-153.34,18,true},
+    {-99,-80, 6.61,19,false}, {-99,-80, 5.75,19.2,false}, {-114,-78, 96.823,45,false}, {-114,-78, 96.073,45.2,false},
+    { 16, 38, 5.46,19.27,false}, {96,124,-8.59,34.2,false}, {-40,-14,-7.04,35.18,false}, {55,69,-8.48,17.24,false}
+};
+static_assert(sizeof(wharfWalks)/sizeof(wharfWalks[0])==walkerTotal);
+static Pose walkRoute(int style,double time,bool onWharf=false){
+    if(!onWharf && atCounter(style))return counterVisit(style,time).pose;
     const auto& w=walks[style<2?0:style-2];
     const double speed=walkPace(style);
-    const double span=style<2?26.:w.end-w.start;
-    const double t=(style<2?17.*style:w.phase)+time*speed;
+    const auto& local=wharfWalks[onWharf?style:0];
+    const double span=onWharf?local.end-local.start:style<2?26.:w.end-w.start;
+    const double t=(onWharf?local.phase:style<2?17.*style:w.phase)+time*speed;
     const double half=std::floor(t/span),u=t-span*half;
     const bool back=std::fmod(half,2.)!=0;
     const double d=back?span-u:u;
@@ -105,6 +122,10 @@ static Pose walkRoute(int style,double time){
     const double offset=(d<span*.5?1.:-1.)*r*(1.-f)*(1.-f)*.5;
     const double t0=.5-.5*f;
     const double angle=pi*(back?1.:0.)+(back?-1.:1.)*pi*t0*t0*(3.-2.*t0);
+    if(onWharf){
+        const double at=local.start+d+offset;
+        return local.vertical?Pose{local.y,at,angle+turn}:Pose{at,local.y,angle};
+    }
     if(style<2)return {61.+style*2.,-17.+d+offset,angle+turn};
     const double station=w.start+d+offset;
     return w.vertical?Pose{w.across,station,angle+turn}:Pose{station,w.across,angle};
@@ -154,9 +175,9 @@ void leaveVehicle(Pose door){
     if(!crowdEnabled || formerDrivers>=trafficCount)return;
     auto& p=people[walkerTotal+formerDrivers];
     const XY here=physics::at(door),away=here-physics::at(car);
-    XY normal=physics::normal(here);
+    XY normal=wharf?wharfPath::normal(here):physics::normal(here);
     if(normal.dot(away)<0.)normal=normal*-1.;
-    const XY goal=here+normal*(7.36-lateral(here.x,here.y)*normal.dot(physics::normal(here)));
+    const XY goal=wharf?wharfSurface(here+normal*4.65):here+normal*(7.36-lateral(here.x,here.y)*normal.dot(physics::normal(here)));
     refuge[formerDrivers++]={goal.x,goal.y,std::atan2(-normal.y,-normal.x)};
     p.pose={here.x,here.y,std::atan2(-away.y,-away.x)};
     p.active=true;
@@ -170,6 +191,7 @@ int peopleCount()const{
     return fullDistrict()?walkerTotal+formerDrivers:replayWalkers;
 }
 Pose personRoute(int i,double t)const{
+    if(wharf)return i>=walkerTotal?refuge[i-walkerTotal]:walkRoute(i,t,true);
     // Close the crosswalk for the event. Keep its two walkers on the plaza.
     if(race.active && i<2)return walkRoute(i,std::min(t,4.)-17.*i/walkPace(i));
     return i>=walkerTotal?refuge[i-walkerTotal]:i<2 || crowdEnabled?walkRoute(i,t):walkers[i-2];
@@ -182,6 +204,10 @@ XY personVelocity(int i)const{
     return (physics::at(personRoute(i,time+step))-physics::at(personRoute(i,time)))*(1./step);
 }
 double personGround(int i)const{
+    if(wharf){
+        const auto p=personPose(i);
+        return wharfGround(p.x,p.y);
+    }
     if(atCounter(i))return .115;
     const auto p=personPose(i);
     const double u=limit((std::abs(lateral(p.x,p.y))-5.59)/.65,0.,1.);
@@ -234,7 +260,7 @@ void noticeTraffic(Pedestrian& p,int i,const Body& player){
             // At the kerb choose an escape along the path if the rail
             // leaves too little space to clear the car sideways.
             const XY ahead=pos+p.evade*1.15;
-            if(std::abs(lateral(ahead.x,ahead.y))>8.82 && std::abs(lateral(pos.x,pos.y))<9.)
+            if(wharf?!wharfClear(ahead.x,ahead.y):std::abs(lateral(ahead.x,ahead.y))>8.82 && std::abs(lateral(pos.x,pos.y))<9.)
                 p.evade=direction.right()*(-sign);
         }
         p.dodge=.31;
@@ -250,7 +276,8 @@ static XY bounded(XY v,double size){
 // even when the walker reverses at the end of their promenade section.
 XY passingOffset(int i,Pose path,const Body& player)const{
     if(!crowdEnabled && i>=2)return {};
-    const XY along=verticalWalk(i)?XY{0.,1.}:XY{1.,0.},across=along.right();
+    const bool northSouth=wharf?(i<walkerTotal && wharfWalks[i].vertical):verticalWalk(i);
+    const XY along=northSouth?XY{0.,1.}:XY{1.,0.},across=along.right();
     const XY origin=physics::at(path);
     XY detour{};
     for(int j=0;j<=activeTraffic();++j){
@@ -274,6 +301,7 @@ XY passingOffset(int i,Pose path,const Body& player)const{
             double cost=std::abs(offset-current)+.12*std::abs(offset);
             if((current-lateralGap)*(offset-lateralGap)<0 && std::abs(current-lateralGap)>width)
                 cost+=2.*width;
+            if(wharf)return cost+(!wharfClear(pos.x,pos.y)?9.:wharfCurb(pos.x,pos.y)<.2?1.35:0.);
             if(i>=2 && std::abs(edge)<6.12)cost+=1.35;
             if(std::abs(edge)>8.77 && !(i<2 && edge<0))cost+=9.;
             return cost;
@@ -283,9 +311,55 @@ XY passingOffset(int i,Pose path,const Body& player)const{
         const double eased=diversion*u*u*(3.-2.*u);
         if(std::abs(eased)>detour.magnitude())detour=across*eased;
     }
+    // Yield to the driver on foot before the two capsules meet. Choose
+    // the nearest passing side with space out to the edge of the encounter.
+    // The local route axis stays fixed when either walker turns round.
+    if(wharf && parked && i<walkerTotal && people[i].conversation<=0.){
+        const XY delta=physics::at(driver)-origin;
+        const double gap=std::abs(delta.dot(along)),lateralGap=delta.dot(across);
+        if(gap<3.4 && std::abs(lateralGap)<.817){
+            const double current=(physics::at(people[i].pose)-origin).dot(across);
+            auto score=[&](double offset){
+                const XY mid=origin+across*offset;
+                double cost=std::abs(offset-current)+.32*std::abs(offset);
+                for(double d:{-.713,0.,.713}){
+                    const XY q=mid+along*d;
+                    if(!wharfClear(q.x,q.y))cost+=1.1;
+                    if(wharfCurb(q.x,q.y)<.2)cost+=1.5;
+                }
+                if(std::abs(current)>.22 && offset*current<0.)cost+=1.9;
+                return cost;
+            };
+            const double l=lateralGap-.825,r=lateralGap+.825;
+            const double diversion=score(l)<score(r)?l:r;
+            const double t=limit((3.4-gap)/2.25,0.,1.);
+            const double stepAside=diversion*t*t*(3.-2.*t);
+            if(std::abs(stepAside)>detour.magnitude())detour=across*stepAside;
+        }
+    }
+    // When both companions sidestep the driver toward the same edge
+    // of the pavement, preserve their order on the two walking tracks.
+    // The second follows the first, leaving shoulder space. Skip partners
+    // on unrelated routes and don't push anybody into the traffic lane.
+    const int buddy=companion(i);
+    if(wharf && parked && origin.y<wharfPath::north(origin.x) && i<walkerTotal && buddy>=0 && buddy<i &&
+       people[buddy].active && !people[i].conversation && !people[i].down &&
+       wharfWalks[i].vertical==wharfWalks[buddy].vertical){
+        const auto partner=physics::at(people[buddy].pose);
+        const auto adjacent=partner-origin;
+        const double spacing=wharfWalks[i].y-wharfWalks[buddy].y;
+        if(std::abs(spacing)<1.55 && std::abs(adjacent.dot(along))<1.5){
+            const double sign=std::copysign(1.,northSouth?-spacing:spacing);
+            const double desired=adjacent.dot(across)+sign*.761;
+            const auto spot=origin+across*desired;
+            if((desired-detour.dot(across))*sign>0. && std::abs(desired)<2.26 &&
+               wharfClear(spot.x,spot.y) && wharfCurb(spot.x,spot.y)>.12)
+                detour=across*desired;
+        }
+    }
     // A stopped car can divert one pedestrian onto the other half of
     // the crossing. The walker with a free lane makes room in advance.
-    if(i<2 && !detour.x && people[1-i].active){
+    if(!wharf && i<2 && !detour.x && people[1-i].active){
         const auto& other=people[1-i];
         const double sign=i?1.:-1.;
         const double gap=sign*(path.x-other.pose.x);
@@ -321,7 +395,7 @@ void advancePerson(Pedestrian& p,int i,const Body& player){
         const double phase=std::fmod(time+i*4.123,period);
         if(phase<2.3+.28*(i%4)){
             watching=true;
-            p.focus=pos+physics::normal(pos)*9.+physics::heading(path)*2.;
+            p.focus=pos+(wharf?XY{0.,-1.}:physics::normal(pos))*9.+physics::heading(path)*2.;
             p.watch=.19;
         }
     }
@@ -409,7 +483,7 @@ void personCar(Pedestrian& p,int i,XY start,Body& a,Pose before,int index){
         const double flank=d.dot(tangent);
         XY escape=tangent*(std::abs(flank)<.025?(i%2?1.:-1.):(flank>0?1.:-1.));
         const auto clearance=end+escape*.95;
-        if(std::abs(lateral(clearance.x,clearance.y))>8.8 && std::abs(lateral(end.x,end.y))<8.9)
+        if(wharf?!wharfClear(clearance.x,clearance.y):std::abs(lateral(clearance.x,clearance.y))>8.8 && std::abs(lateral(end.x,end.y))<8.9)
             escape=escape*(-1.);
         const double depth=column+corner-(to-arm).dot(n);
         if(depth>0.){
@@ -501,6 +575,11 @@ void personScenery(Pedestrian& p,int i){
             p.dodge=.25;
         }
     }
+    if(wharf){
+        const XY q=wharfSurface(physics::at(p.pose),0.,false,!race.active && !demo);
+        p.pose.x=q.x;p.pose.y=q.y;
+        return;
+    }
     // The marked crossing continues past the inner kerb into the plaza.
     // The repair yard has two openings through the perimeter railing.
     const double edge=lateral(p.pose.x,p.pose.y);
@@ -515,7 +594,7 @@ void updatePeople(Body& player,Pose before,const Pose* previous){
         auto& p=people[i];
         // The terrace is on the far side of the railing. Keep the actual
         // walkway collision solver from clamping these people into the road.
-        if(atCounter(i)){
+        if(!wharf && atCounter(i)){
             const auto visit=counterVisit(i,time);
             p.active=true;
             p.pathTime=time;p.strideTime=visit.strideTime;

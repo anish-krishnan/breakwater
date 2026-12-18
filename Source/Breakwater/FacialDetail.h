@@ -14,11 +14,12 @@ struct FacialDetail {
     bool fit(int id,const std::vector<V>& points,const std::vector<int>& tris){
         identity=id;
         const auto& f=cast[id];
-        constexpr double width[]={20.,22.,22.,22.5,20.,19.5};
+        constexpr double width[]={20.,22.,22.,22.5,20.,19.5,22.,26.,23.,18.};
         for(int i=0;i<columns;i++){
             const double t=2.*i/(columns-1)-1.;
             const double y=t*width[id];
-            const double curve=id==3?.3-.40*std::cos(y*.36)-.0021*y*y:-.65*t*t;
+            const double curve=id==3?.3-.40*std::cos(y*.36)-.0021*y*y:
+                              id==7?1.68*t*t:id==9?.95*t*t:-.65*t*t;
             seam[i].point={0.,.001*(f.mouthY+y),.001*(f.mouthZ+curve)};
         }
         for(size_t k=0;k<tris.size();k+=3){

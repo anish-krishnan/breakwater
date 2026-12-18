@@ -33,7 +33,8 @@ struct RoadTrace {
     Puff puffs[maxPuffs]{};
     Wheel wheels[Drive::vehicleCount][4]{};
     int tail=0,count=0,nextChip=0,nextPuff=0;
-    bool changed=false;
+    bool changed=false,wharf=false;
+    double surface(double x,double y)const{return wharf?wharfGround(x,y):groundHeight(x,y);}
     double lastTime=-1,lastHit[Drive::trafficCount]={};
     int hits=0;
     std::uint32_t seed=0x8a781c25u;
@@ -88,7 +89,7 @@ struct RoadTrace {
         if(strength<2.8)return;
         const double energy=limit((strength-2.8)/13.,0.,1.);
         const XY normal=physics::heading(point),tangent=normal.right(),p=physics::at(point);
-        const double floor=groundHeight(p.x,p.y);
+        const double floor=surface(p.x,p.y);
         static constexpr std::uint32_t finish[]={0x090a0b,0x22252a,0x393937,0x6d8185,0x140f0e};
         // Larger hits break trim and expose small bright facets. Launch
         // mainly along the seam rather than through the other vehicle.
@@ -109,7 +110,7 @@ struct RoadTrace {
         for(int i=0;i<4;i++){
             auto& w=wheels[carIndex][i];
             if(pace<1.4){w.writing=false;continue;}
-            const auto patch=Drive::tirePatch(car,i);
+            const auto patch=Drive::tirePatch(car,i,wharf);
             const XY p=patch.center;
             const XY velocity=forward*speed+forward.right()*across+
                               (p-physics::at(car)).right()*yawSpeed;
@@ -136,7 +137,7 @@ struct RoadTrace {
             const double activity=force*(i<2?.46:1.);
             w.grit+=(loose*(1.65+skid)+carry*.86)*distance*activity;
             w.dust+=distance*activity*((.94+.44*skid)*loose+.58*(1.-loose)*skid*skid);
-            const double z=groundHeight(p.x,p.y);
+            const double z=surface(p.x,p.y);
             while(w.grit>=1.){
                 w.grit-=1.;
                 const XY drift=dir.right()*signedRandom();
@@ -162,7 +163,7 @@ struct RoadTrace {
             a.angle+=dt*a.spin;
             a.z+=(a.vz-4.905*dt)*dt;
             a.vz-=9.81*dt;
-            const double floor=groundHeight(a.at.x,a.at.y)+a.radius*.52;
+            const double floor=surface(a.at.x,a.at.y)+a.radius*.52;
             if(a.z<=floor){
                 a.z=floor;
                 a.vz=a.vz<-.64?-a.vz*.31:0.;
@@ -179,6 +180,7 @@ struct RoadTrace {
         }
     }
     void update(const Drive& drive){
+        wharf=drive.wharf;
         changed=false;
         if(drive.demo)return;
         const double dt=lastTime<0?0:limit(drive.time-lastTime,0.,.25);

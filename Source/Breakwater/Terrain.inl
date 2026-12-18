@@ -6,11 +6,24 @@
         double grip=1.,loose=0.,paving=0.,height=0.,ripple=0.;
         double drag(double v)const{return .23*paving+loose*(.70+.035*v);}
     };
-    static TirePatch tirePatch(Pose vehicle,int i){
+    static TirePatch tirePatch(Pose vehicle,int i,bool isWharf=false){
         const XY f=physics::heading(vehicle);
         TirePatch patch;
         patch.center=physics::at(vehicle)+f*(i<2?mountFront:-mountRear)+f.right()*(i%2?halfTrack:-halfTrack);
         const double x=patch.center.x,y=patch.center.y;
+        if(isWharf){
+            patch.height=wharfGrade(x,y);
+            const double edge=wharfCurb(x,y);
+            if(edge<-.30)return patch;
+            patch.paving=limit((edge+.12)/.24,0.,1.);
+            patch.grip-=.17*patch.paving;
+            const double setback=limit(-edge,0.,wheelRadius);
+            patch.height+=std::max(0.,.14-wheelRadius+std::sqrt(wheelRadius*wheelRadius-setback*setback));
+            const XY n{wharfCurb(x+.025,y)-wharfCurb(x-.025,y),
+                       wharfCurb(x,y+.025)-wharfCurb(x,y-.025)};
+            patch.curbNormal=n*(1./std::max(.001,n.magnitude()));
+            return patch;
+        }
         const double edge=std::abs(lateral(x,y));
         if(edge<5.65)return patch;
         // The tire first meets the vertical curb face ahead of the axle.
@@ -65,14 +78,14 @@
     struct RoadPlane {
         double height=0.,pitch=0.,roll=0.,wheelZ[4]={};
     };
-    static RoadPlane trafficPlane(Pose vehicle){
+    static RoadPlane trafficPlane(Pose vehicle,bool isWharf=false){
         // All four wheels are on level asphalt if even their furthest
         // possible reach is still inside the curb envelope.
-        if(std::abs(lateral(vehicle.x,vehicle.y))<4.)return {};
+        if(!isWharf && std::abs(lateral(vehicle.x,vehicle.y))<4.)return {};
         RoadPlane plane;
         auto& z=plane.wheelZ;
         for(int i=0;i<4;++i){
-            const auto patch=tirePatch(vehicle,i);
+            const auto patch=tirePatch(vehicle,i,isWharf);
             z[i]=patch.height+patch.ripple;
         }
         const double frontZ=.5*(z[0]+z[1]),rearZ=.5*(z[2]+z[3]);
@@ -116,7 +129,7 @@
         elevation=0.;
         ride.bump=std::max(0.,ride.bump-step*3.8);
         for(int i=0;i<4;i++){
-            const auto patch=tirePatch(car,i);
+            const auto patch=tirePatch(car,i,wharf);
             auto& c=ride.corners[i];
             elevation+=patch.height*.25;
             ride.loose[i]=patch.loose;
@@ -128,7 +141,7 @@
             }
             const double change=(patch.height-c.ground)/.135;
             const XY n=change>0.?patch.curbNormal:c.curbNormal;
-            if(std::abs(change)>.00001 && std::min(c.ground,patch.height)<.12 && n.dot(n)>.5){
+            if(std::abs(change)>.00001 && (wharf || std::min(c.ground,patch.height)<.12) && n.dot(n)>.5){
                 // A glancing scrape loses only velocity normal to the curb.
                 // Use the contact-point velocity so a turning wheel can lift
                 // even when the vehicle's centre is moving parallel to it.

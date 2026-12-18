@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breakwater · Fisherman’s Wharf field plan</title>
+<style>
+:root{--ink:#102e38;--sea:#006e69;--rust:#a53d24;--rule:#cdd7d4;--bg:#faf9f4;--mute:#49616a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+main{max-width:1060px;margin:auto;padding:36px 5% 90px}
+header,footer,.row,nav{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:10px 26px}
+header,footer{border-top:3px solid;padding:15px 0}
+label,.tag,header,footer,.id{font:600 12px/1.45 ui-monospace,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase}
+h1,h2{font-family:Georgia,serif;font-weight:normal;line-height:1.07;letter-spacing:-.04em;margin:0 0 20px}
+h1{font-size:clamp(44px,7.6vw,85px);margin-top:36px}h2{font-size:clamp(32px,4.4vw,48px)}h3,p{margin:0 0 12px}h3{font-size:19px;line-height:1.28;letter-spacing:-.02em}
+.intro{font-size:clamp(18px,2.1vw,22px);max-width:790px;line-height:1.45}
+a{color:var(--sea);text-underline-offset:3px}a:hover{color:var(--rust)}
+nav{padding-top:12px;font-size:14px;justify-content:flex-start}
+section{border-top:1px solid var(--rule);margin-top:40px;padding-top:27px}
+.tag,.id{color:var(--rust)}.tag{margin:0 0 14px}
+figure{margin:18px 0 0}svg{display:block;width:100%;height:auto}figcaption,small,.notes{display:block;font-size:14px;color:var(--mute);margin:10px 0}
+.choices{display:flex;flex-wrap:wrap;gap:8px}button{font:inherit;font-size:14px;font-weight:600;color:var(--ink);background:transparent;padding:9px 13px;border:1px solid #8ea3a6;border-radius:40px;cursor:pointer}
+button[aria-pressed=true]{color:#fff;background:var(--ink);border-color:var(--ink)}
+.stage{opacity:.15}svg[data-stage="1"] .first,svg[data-stage="2"] .second,svg[data-stage="3"] .third{opacity:1}
+#desc{margin-top:16px;padding:16px 18px;background:#e2eeea;border-left:3px solid var(--sea);min-height:80px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px 32px;margin-top:22px}
+.entry{border-top:1px solid var(--rule);padding-top:14px}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:15px}th,td{vertical-align:top;padding:12px 12px 12px 0;border-bottom:1px solid var(--rule)}th{font-size:13px;color:var(--mute)}td:first-child{font-weight:600;width:21%}
+.run{display:grid;grid-template-columns:135px 1fr;gap:16px;padding:18px 0 6px;border-top:1px solid var(--rule)}
+strong{font-weight:650}li{margin-bottom:9px}ul,ol{padding-left:22px}footer{margin-top:46px}
+@media(max-width:660px){main{padding:22px 5% 40px}.cols,.run{grid-template-columns:1fr}.run{gap:6px}table,tbody,tr,td{display:block}thead{display:none}tr{padding:12px 0;border-top:1px solid var(--rule)}td,td:first-child{width:auto;padding:3px 0;border:0}td:last-child{color:var(--mute)}.diagram{overflow-x:auto}.diagram svg{min-width:610px}button{font-size:13px;padding:7px 10px}}
+@media print{body{font-size:10pt;background:white}main{padding:0}nav,.choices,#desc{display:none}.stage{opacity:1}section{margin-top:16px;padding-top:12px}a{color:inherit}tr,.entry,.run,figure{break-inside:avoid}h2,h3{break-after:avoid}h1{font-size:40pt}h2{font-size:24pt}table{font-size:9pt}.intro{font-size:13pt}}
+</style>
+</head>
+<body><main>
+<header><span>Breakwater &nbsp; / &nbsp; World design</span><span>San Francisco &nbsp; · &nbsp; 16 Dec 2026</span></header>
+<h1>Fisherman’s Wharf</h1>
+<p class="intro">Start at the bakery windows on Jefferson. Pass the crab wheel, catch a streetcar turning onto Jones, then walk back along the fishing boats. Build those two blocks convincingly at walking speed before expanding the drive.</p>
+<nav aria-label="Sections"><a href="#area">Footprint</a><a href="#shops">Storefronts</a><a href="#survey">Fieldwork</a><a href="#build">Engineering</a><a href="#test">Acceptance tests</a><a href="#sequence">Schedule</a></nav>
+<section id="area">
+<p class="tag">01 &nbsp; / &nbsp; Proposed boundaries</p>
+<h2>One corner, two blocks, then a district</h2>
+<p>Match a late-2026 snapshot at real scale. Preserve the original Harbor Circuit as a playable fallback and benchmark. The proposed destination spans <a href="https://www.fishermanswharf.org/about-us/faqs/">Ghirardelli Square to Pier 39</a>, with the shore to the north and North Point Street as the proposed southern edge. Treat distant hills, Alcatraz and other visible landmarks as scenery outside the playable boundary.</p>
+<div class="choices" role="group" aria-label="Highlight a milestone">
+<button type="button" data-n="1" aria-pressed="true">1 · Taylor corner</button>
+<button type="button" data-n="2" aria-pressed="false">2 · Two blocks</button>
+<button type="button" data-n="3" aria-pressed="false">3 · Driving test</button>
+</div>
+<figure>
+<div class="diagram"><svg data-stage="1" viewBox="0 0 900 370" role="img" aria-label="Schematic of the central Wharf. From west to east along Jefferson are Jones, Taylor, Mason and Powell. Beach runs parallel inland. The lagoon lies north of Jefferson between Jones and Taylor.">
+<defs><pattern id="waves" width="46" height="17" patternUnits="userSpaceOnUse"><path d="M0 8q11 -5 23 0t23 0" fill="none" stroke="#91c4c1" stroke-width="1"/></pattern></defs>
+<rect width="900" height="370" fill="#e9e5d9"/><path d="M0 0H900V66H690V119H516V62H353V136H99V61H0Z" fill="#c2e4e0"/><path d="M0 0H900V66H690V119H516V62H353V136H99V61H0Z" fill="url(#waves)"/>
+<g fill="none" stroke="#fffdf7" stroke-width="27"><path d="M0 171H900M0 292H900M110 171V370M337 65V370M561 171V370M779 171V370"/></g>
+<g fill="#d1d1c4"><path d="M132 194h84v73h-84zM225 194h90v45h-90zM225 245h90v22h-90zM360 194h94v73h-94zM462 194h75v73h-75zM585 194h170v73H585zM383 110h147v38H383z"/></g>
+<g fill="none" stroke-linejoin="round" stroke-linecap="round"><path class="stage third" d="M561 171H110V292H561Z" stroke="#096d70" stroke-width="9" stroke-dasharray="12 9"/><path class="stage second" d="M110 171H561" stroke="#006e69" stroke-width="13"/><path class="stage first" d="M337 98V205M287 171H485" stroke="#c54d30" stroke-width="12"/></g>
+<g fill="#102e38" font-family="Arial,sans-serif" font-size="16" text-anchor="middle">
+<text x="222" y="81" font-weight="bold">Inner Lagoon</text><text x="418" y="35">Pier 45 ↑</text>
+<text x="284" y="46" font-size="14">Alioto’s Plaza</text><path d="M284 52V72L318 94" stroke="#102e38" fill="none"/><circle cx="318" cy="94" r="4"/>
+<text x="457" y="134">Boudin · 160</text><circle cx="360" cy="147" r="8" fill="#a53d24" stroke="white" stroke-width="3"/><path d="M360 136V86H387" fill="none" stroke="#102e38"/><text x="393" y="91" text-anchor="start">Crab wheel</text>
+<text x="222" y="229">Lagoon frontage</text><text x="449" y="224">Retail bays</text><text x="449" y="245" font-size="14">175 · 155 · 145 · 101</text>
+<text x="670" y="176" font-weight="bold">Jefferson St</text><text x="670" y="298" font-weight="bold">Beach St</text>
+<text x="110" y="342">Jones</text><text x="337" y="342">Taylor</text><text x="561" y="342">Mason</text><text x="779" y="342">Powell</text>
+<text x="19" y="30" text-anchor="start" font-size="14">← Hyde &amp; Ghirardelli</text><text x="879" y="30" text-anchor="end" font-size="14">Pier 39 →</text>
+</g></svg></div>
+<figcaption>Original schematic of the central blocks, loosely north up. Shape, spacing and storefront labels are illustrative. The dashed loop is a design test, with vehicle access and turning paths still to verify. See the <a href="https://sfpublicworks.org/jefferson">Public Works site plan</a> and <a href="https://www.fishermanswharf.org/plan-your-visit/getting-around/maps/">district map</a>.</figcaption>
+</figure>
+<p id="desc" aria-live="polite">First scene · Walk from the bakery to the northeast corner of Taylor. Turn toward the plaza to test the new opening to the water. Match one shaded view, one sunlit view and a continuous camera move.</p>
+<div class="cols">
+<div class="entry"><h3>Street life and free driving</h3><p>Match the <a href="https://www.sfmta.com/routes/f-market-wharves">F Market &amp; Wharves</a> rails on Jefferson, Jones and Beach. Model streetcar stops, overhead wires, pedestrian crossings and restricted turns. Check private vehicle access independently. Keep walkways and the plaza for pedestrians.</p></div>
+<div class="entry"><h3>Racing</h3><p>Test Jefferson → Jones → Beach → Mason as a closed course. Measure the narrowest section and simulate all four cars through the turns. Use a staggered grid and move the start to a wider block if needed. If passing is poor, extend the course toward Powell or the Embarcadero. Preserve the street widths and keep tram and pedestrian conflicts out of race mode.</p></div>
+</div>
+</section>
+<section id="shops">
+<p class="tag">02 &nbsp; / &nbsp; First research findings</p>
+<h2>Rebuild what is there now</h2>
+<p>Track the building, each visible unit and its occupant separately. A closure changes the occupant immediately. An old marquee may remain for months. Start with these checks, then walk both sides to enumerate every remaining opening.</p>
+<table><thead><tr><th>Location</th><th>Evidence</th><th>What to verify or build</th></tr></thead><tbody>
+<tr><td>Jefferson at Taylor</td><td>The <a href="https://www.fishermanswharf.org/about-us/faqs/">district association</a> puts the crab wheel on the northeast corner.</td><td>Match support height, sign angle, occlusion and surrounding fixtures. Reserve space for visitors taking photos.</td></tr>
+<tr><td>160 Jefferson</td><td><a href="https://boudinbakery.com/location/boudin-bakery-bakers-hall/">Boudin Bakers Hall</a> and its <a href="https://boudinbakery.com/boudin-at-the-wharf/">working bakery</a>.</td><td>Measure bay spacing. Give the glass depth, visible work surfaces and activity that survives a sideways camera move.</td></tr>
+<tr><td>145 Jefferson</td><td><a href="https://nationsrestaurants.com/locations">Nation’s</a> lists this address. A <a href="https://www.fishermanswharf.org/fwcbd/district-projects-data/retail-strategy-leasing/">leasing inventory</a> also mentions the property.</td><td>Identify which windows belong to each unit. Never infer that the whole address is vacant.</td></tr>
+<tr><td>175 Jefferson</td><td><a href="https://www.ripleys.com/attractions/ripleys-believe-it-or-not-san-francisco/map">Former attraction address</a>. <a href="https://www.ripleys.com/general/ripleys-san-francisco">Ripley’s confirms closure on December 1, 2026</a>.</td><td>Check what signs and displays survived. Keep the attraction closed in this snapshot. Check adjacent tenants independently.</td></tr>
+<tr><td>101, 155 &amp; 165 Jefferson</td><td>The <a href="https://www.fishermanswharf.org/fwcbd/district-projects-data/retail-strategy-leasing/">leasing list</a> describes corner entrances at 101 and a frontage opposite Boudin at 155.</td><td>Verify divisions, entrance returns at Mason, shutters and lease signs. Treat each listing as a lead.</td></tr>
+<tr><td>Taylor waterfront</td><td>The <a href="https://www.sfport.com/about/news/mayor-lurie-unveils-aliotos-plaza-fishermans-wharf-bringing-vibrant-new-public-space">Port opened Alioto’s Plaza September 2, 2026</a>. The Al Scoma Way overlook was completed in May.</td><td>Remove the old restaurant volume from the base model. Check the newly exposed side walls, seating and sightline to the harbor.</td></tr>
+<tr><td>Taylor to Jones</td><td><a href="https://sfpublicworks.org/jefferson">Public Works</a> documents the paving and harbor rail. The <a href="https://www.sfport.com/maritime/commercial-fishing">Port</a> distinguishes the lagoon fleet from Pier 45 processing.</td><td>Model the rail profile and deck edge, mooring gear, fishing boats, weathered pilings and visible service doors. Verify 269, 275 and 281 Jefferson individually.</td></tr>
+</tbody></table>
+<p class="notes">This is a starter list. No complete on-site count or current façade survey has been established. Keep project proposals such as future Pier 45 work in a separate layer until built.</p>
+</section>
+<section id="survey">
+<p class="tag">03 &nbsp; / &nbsp; Evidence and capture</p>
+<h2>From city records to street level</h2>
+<div class="cols">
+<div class="entry"><h3>01 &nbsp; Get the scale right</h3><p>Clip <a href="https://data.sf.gov/Geographic-Locations-and-Boundaries/Building-Footprints/ynuv-fyni">DataSF footprints</a>, <a href="https://data.sf.gov/Geographic-Locations-and-Boundaries/Parcels-Active-and-Retired/acdm-wktn">active parcels</a>, <a href="https://data.sf.gov/Geographic-Locations-and-Boundaries/Streets-Active-and-Retired/3psu-pn9h">streets</a> and <a href="https://data.sf.gov/Geographic-Locations-and-Boundaries/Street-Intersections/gmfx-8h6i">intersections</a> to the two blocks plus a narrow backdrop. The <a href="https://catalog.data.gov/dataset/building-footprints-05482">footprints originate in a 2010 model</a>. Flag demolished and altered buildings before extrusion.</p></div>
+<div class="entry"><h3>02 &nbsp; Measure the skyline</h3><p>Use the <a href="https://www.fisheries.noaa.gov/inport/item/73386/full-list">2023 USGS point cloud</a> for roof planes and the <a href="https://www.fisheries.noaa.gov/inport/item/73506">0.25 m terrain grid</a> for ground. Verify coverage, units and datums per download. Original tiles use SF CS13 meters and NAVD88 heights. Fit roofs above local grade. Preserve pier decks over water manually. Use <a href="https://tidesandcurrents.noaa.gov/datums.html?id=9414290">NOAA station 9414290</a> as a regional water-level reference.</p></div>
+<div class="entry"><h3>03 &nbsp; Reconcile details</h3><p>Match <a href="https://data.sf.gov/Economy-and-Community/Registered-Business-Locations-San-Francisco/g8m3-pdis">registered business locations</a> to tenant sites and observations. Use <a href="https://www.sfmta.com/digital-curb">Digital Curb</a> for paint and loading zones. Its roughly five-foot accuracy requires better control for collision. Check the <a href="https://data.sf.gov/City-Infrastructure/San-Francisco-Street-Tree-Inventory/tkzw-k3nq">tree inventory</a> against recent imagery. Record obstructions and missing coverage.</p></div>
+<div class="entry"><h3>04 &nbsp; Capture both sides</h3><p>Once authorized, walk Mason to Jones and back on opposite sidewalks, then Taylor to the plaza. Capture straight-on and oblique views with consistent focal length and exposure, approximately 70–80% overlap for rigid surfaces, and independent scale checks. Record material close-ups in diffuse light. Shoot a separate sunlit walk for validation. Mask people and plates. Model glass, wires and boats by hand.</p></div>
+</div>
+<p><strong>Survey record per bay.</strong> Block, side, building ID, bay number in order, address and suite, width, doorway offset, floor count, sill and awning heights, finish, sign geometry, text, occupancy, date, confidence, source rights and game asset ID. Classify each field as measured, observed, inferred or unknown. Keep raw photos outside the public repository. Reserve every fourth camera position for blind comparisons.</p>
+<p><strong>Rights check before capture or distribution.</strong> Check <a href="https://data.sf.gov/terms-of-use">dataset terms</a> per layer. Use original or explicitly licensed imagery and art. <a href="https://developers.google.com/maps/documentation/streetview/policies">Google’s Street View API restrictions</a> rule out extracting the scene for an offline game. Check <a href="https://www.sf.gov/step-by-step--get-permit-film-san-francisco">Film SF</a>, <a href="https://www.sfport.com/services">Port</a> and property rules for the actual shoot. Keep branding, murals and artwork independently replaceable. Review public distribution and source redistribution separately. <a href="https://www.law.cornell.edu/uscode/text/17/120">17 USC §120</a> addresses certain depictions of buildings and does not settle every asset question.</p>
+</section>
+<section id="build">
+<p class="tag">04 &nbsp; / &nbsp; Unreal Engine 5.9</p>
+<h2>Keep the car. Replace the road model.</h2>
+<p>The current Mac gameplay sequence shows a polished coupe and moving reflections, a broad palm-lined road and a prominent bridge. The Wharf needs a different view from the driver’s seat. Prioritize irregular low-rise façades, tracks embedded in patterned paving, dense wires, gaps between working piers and the actual views across the bay. Place skyline features from surveyed bearings, then check visibility from pavement height.</p>
+<div class="run"><div class="id">World data</div><div><h3>Generate a separate Wharf district</h3><p>Breakwater spawns its district at runtime from the Entry level. Add an explicit district selector with Harbor Circuit unchanged by default. Convert source coordinates offline into local meters relative to Jefferson and Taylor. Preserve a reversible transform, axis directions and vertical reference. Validate three non-collinear control points plus an independent fourth before exporting meshes. Convert once at the Unreal boundary.</p></div></div>
+<div class="run"><div class="id">Movement</div><div><h3>Separate streets, sidewalks and courses</h3><p><code>Drive.h</code> assumes two 180 m straights, two 56 m sides and four 22 m bends, about 610 m in total. Wrap the old queries first. Add directed lane segments with elevation, widths, permitted turns and crossing links. Derive collision, walkable surfaces and render geometry from the same boundaries. Use the previous lane, direction and connected turns to resolve proximity at junctions.</p></div></div>
+<div class="run"><div class="id">Gameplay</div><div><h3>Update every consumer of the old loop</h3><p>Move <code>Traffic.inl</code> and <code>OnFoot.h</code> to the new queries. Feed <code>Race.inl</code> ordered gates, real curvature, lane widths and braking lookahead. Test reverse driving and shortcut rejection. Replace global road distance in <code>Harbor.cpp</code> and <code>StreetWear.h</code> with segment coordinates plus junction patches so wear and reflections stay continuous. Preserve the three rival personalities.</p></div></div>
+<div class="run"><div class="id">Art</div><div><h3>Handcraft landmarks, reuse components</h3><p>Give each public façade its measured silhouette and openings. Build reusable cornices, trim, windows, lights, railings and awnings in local dimensions. Use unique masks for fading, salt, patched masonry and grime. Give walk-up shop windows a shallow modeled interior and use simpler views beyond the sidewalk. Model visible interiors only in the first pass. Author individual landmarks and vary crowd behavior by location, including bakery queues, photo stops and streetcar boarding.</p></div></div>
+<div class="run"><div class="id">Lighting</div><div><h3>Tile the bake and test one time of day first</h3><p><code>LightProbes.h</code> covers 256 × 160 m between sample centers. Move to overlapping tiles with shared edge samples and height relative to the ground. Replace the single-route reflection lookup with road-aware probes. Bake geometry and nearby shadow casters together, then refresh lighting, sun visibility and reflections after static changes. Compare overcast daylight first, then a low sun at the recorded timestamp. Check reflections at intersections and shade transitions on people.</p></div></div>
+<div class="run"><div class="id">Mobile</div><div><h3>Budget the busiest view</h3><p>Retain the project’s mobile forward path. <a href="https://dev.epicgames.com/documentation/unreal-engine/rendering-features-reference">Epic’s mobile feature table</a> excludes Nanite and Lumen on that path. Start with block-sized chunks, instanced repeated pieces, packed materials, mipmapped sign atlases and simplified distant buildings. Preload adjoining blocks before turns. Profile transparent shop windows, shadows and crowd animation separately. Save the detailed version until a measured comparison supports a simplification.</p></div></div>
+</section>
+<section id="test">
+<p class="tag">05 &nbsp; / &nbsp; Proposed acceptance criteria</p>
+<h2>What earns the next block?</h2>
+<p>These are targets for the pilot. No new scene has been built or benchmarked. Count accuracy and visual quality separately so a well-lit scene cannot hide a missing building.</p>
+<table><thead><tr><th>Test</th><th>Proposed threshold and evidence</th></tr></thead><tbody>
+<tr><td>Completeness</td><td>Catalog every street-facing building, visible unit, vacant space and doorway on both sides. Account for 100% of the surveyed frontage in order. Publish counts for verified, provisional and unknown details. No unresolved landmark or unrecorded gap before expansion.</td></tr>
+<tr><td>Scale</td><td>At least 20 independently checked points across both blocks. Aim for median horizontal error ≤0.5 m and 95th percentile ≤1 m. Verify key door and curb offsets within 0.2 m where measured. Report insufficient source precision as unverified.</td></tr>
+<tr><td>Recognition</td><td>Match 12 cameras, six at walking height and six from the car, with documented lens, pose and light. For the held-out quarter, aim for median landmark reprojection error below 2% of image width. Ask five people familiar with the Wharf to identify the location with lettering hidden. Target four correct and collect reasons for mismatches.</td></tr>
+<tr><td>Realism in motion</td><td>Compare a continuous turn, parking and exit, walk past glass, and return along the rail at normal speed and frame by frame. Review the same views at low sun. Reject visible asset swaps, floating feet or wheels, flickering tracks, sliding reflections, flat close-up rooms, repeated crowd clusters and obvious shadow jumps.</td></tr>
+<tr><td>Game regression</td><td>Run <code>Scripts/test.sh</code> plus graph connectivity, surface height, lane projections, legal turns, race ordering, collision, door clearance and pedestrian path tests. Re-run the original Harbor replay and three-rival race. Rebuild static lighting with the district-aware version of <code>Scripts/bake-port.sh</code>.</td></tr>
+<tr><td>Frame pacing</td><td>Record three warm, identical foreground runs per scene without screenshots. Log CPU, GPU, p50/p95/p99 frame time, stalls over 50 ms, render scale, memory and thermals. Aim for p95 ≤33.3 ms in Quality and ≤16.7 ms in Fast at recorded scales. Require a 15-minute sustained test on the target phone in a later approved session. <a href="https://dev.epicgames.com/documentation/unreal-engine/previewing-for-mobile-in-unreal-engine?lang=en-US">Mac mobile preview</a> is provisional. Use <a href="https://developer.apple.com/documentation/Xcode/Analyzing-the-performance-of-your-Metal-app?language=objc">Metal profiling</a> for hardware results.</td></tr>
+</tbody></table>
+<p class="notes">Keep the original reference set and best candidate, one short comparison clip per route and small timing logs. Log camera transforms, map revision, date and remaining defects in the existing realism progress file. Retain the source evidence needed to reproduce accepted assets separately.</p>
+</section>
+<section id="sequence">
+<p class="tag">06 &nbsp; / &nbsp; Planning estimate</p>
+<h2>Fund the pilot in stages</h2>
+<p>Rough person-days for one experienced generalist with usable references and the existing toolchain. These are working estimates with substantial uncertainty. They exclude waiting for permissions, new capture equipment, a full district, accessible interiors and any additional character overhaul.</p>
+<div class="run"><div class="id">2–4 days</div><div><h3>Evidence and controls</h3><p>Verify source rights, availability and coverage. Resolve the snapshot, record the two-block inventory and match the first cameras. If modern references are missing, mark their gaps before detailed modeling.</p></div></div>
+<div class="run"><div class="id">5–10 days</div><div><h3>Playable graybox</h3><p>Build the ground, building volumes, plaza opening, rails and test loop. Drive, park and walk the route. Check the narrowest turn, sightlines and access rules before spending time on finishes.</p></div></div>
+<div class="run"><div class="id">10–20 days</div><div><h3>Finished corner prototype</h3><p>Complete the bakery, sign corner, facing shops and first plaza view. Add people, daylight, reflections and a streetcar pass. Compare against held-out footage. This is the first decision point for the visual approach.</p></div></div>
+<div class="run"><div class="id">10–25 days</div><div><h3>Two-block pilot and performance pass</h3><p>Finish the remaining frontages, lagoon, walking paths and race trial. Verify the original course. Profile the dense views. Cost future blocks from measured hours per unique storefront, repeat unit, landmark and intersection.</p></div></div>
+<p><strong>Initial range · 27–59 person-days.</strong> A pilot establishes whether the desired quality is feasible. Only then estimate the full district. Extend to Powell and Hyde, then the Pier 39 approach, Hyde Street Pier and Ghirardelli Square. Treat pier interiors and private spaces as independent scope decisions.</p>
+<p><strong>First deliverable to review.</strong> A matched real-world reference, an untextured game view and a walk-through of the same corner. Confirm building shapes, visibility of the water and turn geometry before expanding. Keep any unreviewed sign graphics replaceable.</p>
+</section>
+<footer><span>Breakwater &nbsp; / &nbsp; Local proposal</span><a href="#area">Back to the map ↑</a></footer>
+</main>
+<script>
+const notes=[document.getElementById('desc').textContent,
+'Two-block pilot · Build both sides of Jefferson from Mason through Taylor to Jones. Finish the boats, railings and storefront sequence. Include the side-street views that become visible when the player turns.',
+'Driving test · Use the Beach Street return as a closed-course candidate. Verify track clearances, turns and passing width before committing. Free drive uses its own access rules.'];
+const buttons=document.querySelectorAll('button[data-n]');
+for (const button of buttons) button.addEventListener('click',()=>{
+  for (const other of buttons) other.setAttribute('aria-pressed',String(other===button));
+  document.querySelector('svg').setAttribute('data-stage',button.dataset.n);
+  document.getElementById('desc').textContent=notes[Number(button.dataset.n)-1];
+});
+</script></body></html>

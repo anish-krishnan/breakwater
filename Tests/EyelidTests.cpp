@@ -7,7 +7,8 @@ int main(){
     using face::Eyes;
     const auto triangles=Eyes::indices();
     assert(triangles.size()==(Eyes::columns-1)*(Eyes::rows-1)*12);
-    for(int id=0;id<6;id++){
+    for(int id=0;id<10;id++){
+        if(id==6)continue; // Sunglasses
         std::ifstream file("Content/Crowd/Walker"+std::to_string(id)+".bwc",std::ios::binary);
         int n,m;
         file.read((char*)&n,4);file.read((char*)&m,4);
@@ -41,7 +42,22 @@ int main(){
                 assert(std::abs((verts[center+13].v-verts[center+5].v)*.02+opening)<.000001);
             }
         }
-        printf("Scan %d: cornea and lid arcs fitted at 50 columns, 18 gaze/blink poses\n",id);
+        // The relaxed lid still opens for a raised brow. A blink must
+        // always close completely, even at maximum convergence.
+        for(double blink:{0.,.65,1.}){
+            const auto gap=[&](double brow){
+                face::Motion m{blink,.86,brow,.3,-.41,0.,1.09,true};
+                std::array<V,Eyes::count> posed{};
+                eyes.pose(m,[&](int i,auto s){posed.at(i)=s.position;});
+                const int centre=(Eyes::columns/2)*Eyes::rows;
+                return posed[centre+13].z-posed[centre+5].z;
+            };
+            const auto rest=gap(0.),alert=gap(1.);
+            assert(rest>0. && rest<=alert);
+            if(blink==1.)assert(alert<.00004);
+            else if(id==4 || id==5 || id==7)assert(alert-rest>.0005*(1.-blink));
+        }
+        printf("Scan %d: cornea and lid arcs fitted at 50 columns, 24 gaze/blink poses\n",id);
     }
     std::ifstream tex("Build/Crowd/T_Cornea.tga",std::ios::binary|std::ios::ate);
     assert(tex && tex.tellg()==18+256*128*3);

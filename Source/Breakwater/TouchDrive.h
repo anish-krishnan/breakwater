@@ -21,7 +21,7 @@ struct TouchInput {
     double steer=0, pedal=0;
     double forward=0, strafe=0, panYaw=0, panPitch=0;
     bool panning=false, reset=false, option=false, portrait=false, vehicle=false, run=false;
-    bool talk=false, quality=false, benchmark=false, race=false;
+    bool talk=false, quality=false, benchmark=false, race=false, eyes=false;
 };
 
 // Both render paths and the input sampler share the same thumb arc. Convert
@@ -116,7 +116,7 @@ public:
         left=Stick(.17,.72); right=Stick(.83,.72);
     }
     TouchInput update(const Finger (&f)[5],double aspect,bool walking=false,bool replay=false,
-                      bool showStreet=true,bool showExit=true,bool phoneReplay=true,bool showRace=false){
+                      bool showStreet=true,bool showExit=true,bool phoneReplay=true,bool showRace=false,bool showEyes=false){
         TouchInput out;
         if(!std::isfinite(aspect) || aspect<=0){
             *this=TouchDrive{};
@@ -149,6 +149,7 @@ public:
             if(replay && phoneReplay && hit(menu.exit)){out.quality=tapped=true;continue;}
             if(!replay && hit(menu.reset)){out.reset=tapped=true;continue;}
             if(!replay && !walking && showRace && hit(menu.race)){out.race=tapped=true;continue;}
+            if(!replay && walking && showEyes && hit(menu.street)){out.eyes=tapped=true;continue;}
             if(!replay && !walking && showStreet && hit(menu.street)){out.portrait=tapped=true;continue;}
             if(!replay && !walking && showExit && hit(menu.exit)){out.vehicle=tapped=true;continue;}
             if(walking && !replay){

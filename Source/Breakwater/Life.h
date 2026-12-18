@@ -74,6 +74,7 @@ struct Gait {
     Bone bones[12];
     double attention=0,lookYaw=0,lookPitch=0,plant=0;
     double palmTurn=0,socialSmile=0,speaking=0;
+    double turnLead=0;
 };
 
 namespace capture {
@@ -152,6 +153,74 @@ inline bool updateStride(int frame,int index,double rangeSquared,double depth){
     if(rangeSquared>100.*100. && depth < -18.)return false;
     return (frame+index)%(rangeSquared>75.*75.?4:2)==0;
 }
+// One clock per rendered walker. On the Wharf, the sun clears the
+// pavement by 28 degrees, so a standing shadow extends under four metres.
+// The extra margin covers that shadow and camera movement before entering
+// the view. A hard camera cut always wakes the pose on the first frame.
+// This throttles only skin deformation. Root motion runs on every tick.
+struct PoseSchedule {
+    int observed=0,posed=0;
+    bool sample(int frame,int index,double rangeSquared,double depth,bool wharf){
+        if(!wharf)return updateStride(frame,index,rangeSquared,depth);
+        if(frame>1 && rangeSquared>=11.*11. && depth<.406*std::sqrt(rangeSquared)-8.5)
+            return false;
+        const bool entering=observed!=frame-1;
+        observed=frame;
+        const int interval=rangeSquared<30.*30.?1:rangeSquared<60.*60.?2:rangeSquared<110.*110.?4:6;
+        if(!entering && frame>1 && frame-posed<interval && (frame+index)%interval)return false;
+        posed=frame;
+        return true;
+    }
+};
+// Only the two nearest guests near the view cone receive the full
+// animation budget. Keep a margin for a turn of the camera and favour
+// the previous pair slightly so adjacent guests do not swap every tick.
+struct GuestFocus {
+    int first=-1,second=-1;
+    double best=1.e9,next=1.e9;
+    void consider(int id,double range2,double depth,bool retained){
+        const double radiusM=retained?6.45:6.;
+        if(range2>radiusM*radiusM || depth<.34*std::sqrt(range2)-(retained?.93:.57))return;
+        const double score=range2*(retained?.86:1.);
+        if(score<best){
+            second=first;next=best;
+            first=id;best=score;
+        }else if(score<next){second=id;next=score;}
+    }
+    bool has(int id)const{return id==first || id==second;}
+};
+
+// Each guest advances on a phase of the fixed simulation clock. A change
+// of frame rate cannot postpone the next update or replay missed poses.
+struct GuestSchedule {
+    double seen=-1.,last=-1.;
+    int frameSeen=-1;
+    bool focused=false,reacting=false;
+    bool sample(double now,int frame,int id,bool close,bool response,double range2){
+        const bool cut=frameSeen+1!=frame || now<seen;
+        const bool wake=(close && (!focused || cut)) || (response && (!reacting || cut));
+        frameSeen=frame;seen=now;focused=close;reacting=response;
+        const int rate=close?30:response && range2<196.?12:range2<81.?6:4;
+        // Adjacent pairs land on opposite 60 Hz frames at close range.
+        // Give background residents a phase before their first upload.
+        const double phase=(id%2)*.5+((id/2*7)%17+.5)/34.;
+        if(!wake && last<0.)last=now;
+        if(!wake && now>=last && std::floor(now*rate+phase)==std::floor(last*rate+phase))return false;
+        last=now;
+        return true;
+    }
+};
+
+// A greeting still turns the head toward the player, but it should not
+// produce the same flinch as a collision. Ease through the nod and release.
+inline double guestWelcome(const Drive& drive,int style){
+    if(drive.greetedGuest!=style-16 || !drive.parked || drive.impact>0. ||
+       drive.time-drive.incidentTime<4.)return 0.;
+    const double age=drive.time-drive.greetingTime;
+    // Witness holds a look for up to 1.36 s after the greeting. Avoid a
+    // delayed alarm as the head returns to rest.
+    return age<0.?0.:1.-life::smooth((age-2.92)/1.18);
+}
 inline int parentBone(int part){
     constexpr int parents[]={-1,0,0,11,11,1,2,3,4,5,6,0};
     return parents[part];
@@ -183,7 +252,7 @@ inline Basis roll(double a){
 }
 struct Goal {V position;Basis orientation;};
 inline Goal foot(int style,int leg,double time,const Pose& root,bool local=false,double ground=0.,
-                 double clearance=1.){
+                 double clearance=1.,bool wharf=false){
     // Pin the shoe to a fixed point in the world for 60% of the gait
     // cycle. Sample both footfalls analytically, including through turns.
     const double period=stride(style)/pace(style);
@@ -191,7 +260,7 @@ inline Goal foot(int style,int leg,double time,const Pose& root,bool local=false
     const double phase=t-std::floor(t);
     const double contact=time+(.246-phase)*period;
     auto plant=[&](double when){
-        Pose p=local?Pose{(when-time)*pace(style),0,0}:stroll(style,when);
+        Pose p=local?Pose{(when-time)*pace(style),0,0}:Drive::walkRoute(style,when,wharf);
         double lateral=(leg?1.:-1.)*.084;
         p.x-=lateral*std::sin(p.yaw);p.y+=lateral*std::cos(p.yaw);
         return p;
@@ -212,7 +281,8 @@ inline Goal foot(int style,int leg,double time,const Pose& root,bool local=false
     double angle=tilt/degrees, pivot=angle>=0?-.076:.168;
     V rocker=V(pivot,0,0)-pitch(angle).apply({pivot,0,-ankle});
     if(local)return {V(p.x,p.y,ground+lift)+rocker,pitch(angle)};
-    V rel{p.x-root.x,p.y-root.y,surface(style,p.y)+lift};
+    const double grade=wharf?wharfGround(p.x,p.y):surface(style,p.y);
+    V rel{p.x-root.x,p.y-root.y,grade+lift};
     V target=yaw(-root.yaw).apply(rel)+yaw(p.yaw-root.yaw).apply(rocker);
     return {target,yaw(p.yaw-root.yaw)*pitch(angle)};
 }
@@ -248,7 +318,7 @@ struct Wrist {
     V point(V p)const{return pivot+rotation.apply(p-pivot);}
 };
 
-inline Gait gait(int style,double time,const Drive::Pedestrian* reacting=nullptr,double ground=0.){
+inline Gait gait(int style,double time,const Drive::Pedestrian* reacting=nullptr,double ground=0.,bool wharfTrack=false){
     Gait g{};
     g.root=reacting?reacting->pose:stroll(style,time);
     g.ground=reacting?ground:life::surface(style,g.root.y);
@@ -278,8 +348,8 @@ inline Gait gait(int style,double time,const Drive::Pedestrian* reacting=nullptr
     life::Goal goals[2];
     V hips[2],delta[2];
     for(int i=0;i<2;i++){
-        goals[i]=life::foot(style,i,time,g.root,reacting!=nullptr,ground,motion.clearance(i,freeSwing));
-        if(reacting){
+        goals[i]=life::foot(style,i,time,g.root,reacting!=nullptr && !wharfTrack,ground,motion.clearance(i,freeSwing),wharfTrack);
+        if(reacting && !wharfTrack){
             // Bend the knees under a flinch. During a fall let the heels
             // lead, holding an asymmetric seated pose until it is safe
             // to tuck the feet under the body and regain balance.

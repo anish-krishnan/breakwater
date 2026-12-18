@@ -11,13 +11,18 @@ public:
     static constexpr int width=1536,height=384, texels=width*height;
     static constexpr float pitch=.1875f;
     static constexpr uint32_t version=0x42575301;
-    static V axis(){return V(.8997,.4006,.1736).unit();}
-    static V right(){return V(0,0,1).cross(axis()).unit();}
-    static V up(){return axis().cross(right());}
-    static V centre(){return {60,-50,4};}
-    static V origin(int index){
-        return centre()+axis()*760.+right()*((index%width-.5*(width-1))*pitch)
-                                    +up()*((index/width-.5*(height-1))*pitch);
+    static V axis(bool sf=false){
+        if(sf)return V(-.746733,.466608,.473991).unit();
+        return V(.8997,.4006,.1736).unit();}
+    static V right(bool sf=false){return V(0,0,1).cross(axis(sf)).unit();}
+    static V up(bool sf=false){return axis(sf).cross(right(sf));}
+    static float dx(bool sf){return sf?.24f:pitch;}
+    static float dy(bool sf){return sf?.55f:pitch;}
+    bool wharf=false;
+    static V centre(bool sf=false){return sf?V(0,52.5,4):V(60,-50,4); }
+    static V origin(int index,bool sf=false){
+        return centre(sf)+axis(sf)*760.+right(sf)*((index%width-.5*(width-1))*dx(sf))
+                                    +up(sf)*((index/width-.5*(height-1))*dy(sf));
     }
     static float project(V p,V a){return p.x*a.x+p.y*a.y+p.z*a.z;}
     static uint16_t encode(float depth){return uint16_t(limit((depth+256.f)*64+.5,0,65535));}
@@ -32,12 +37,12 @@ public:
     float visibility(V point)const{
         // Missing data should never produce glare in a dark interior.
         if(data.empty())return 0;
-        const V d=point-centre();
-        const float u=project(d,right())/pitch+.5f*(width-1);
-        const float v=project(d,up())/pitch+.5f*(height-1);
+        const V d=point-centre(wharf);
+        const float u=project(d,right(wharf))/dx(wharf)+.5f*(width-1);
+        const float v=project(d,up(wharf))/dy(wharf)+.5f*(height-1);
         if(!(u>=1 && u<width-2 && v>=1 && v<height-2))return 0;
         const int x=int(u),y=int(v);
-        const int z=encode(project(d,axis())+.04f);
+        const int z=encode(project(d,axis(wharf))+.04f);
         // Interpolate visibility, never depth across a silhouette. A
         // separable 3-tap tent softens brief occlusion by rails and leaves.
         auto weight=[](float f,int i){

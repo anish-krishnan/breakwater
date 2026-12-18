@@ -11,7 +11,7 @@ struct FootInput {
 
 struct OnFoot {
     using XY=physics::XY;
-    bool active=false,stepped=false;
+    bool active=false,stepped=false,atWharf=false;
     Pose pose{};
     double eyeZ=1.64,pitch=-.075,roll=0,speed=0;
     XY velocity{};
@@ -39,7 +39,8 @@ struct OnFoot {
         }
         return best;
     }
-    static double floorAt(XY p){
+    static double floorAt(XY p,bool wharf=false){
+        if(wharf)return wharfGround(p.x,p.y);
         if(p.y<azure::street+.06 && azure::inside(p.x,p.y,0.))return azure::floor;
         if(p.y>9.14)return .075;
         if(p.y<-9.14 && p.y>-90.86 && p.x>60. && p.x<65.)return .114;
@@ -87,6 +88,7 @@ struct OnFoot {
             circle(physics::at(o.pose)+XY{o.vx,o.vy}*predict,o.clearance());
         }
         for(const XY guest:d.guests)circle(guest,.31);
+        if(d.wharf)return wharfSurface(p);
         circle({-5.5,6.54},.16);
         for(double x:{58.15,65.85})for(double y:{-6.6,6.6})circle({x,y},.18);
         return surface(p);
@@ -94,11 +96,11 @@ struct OnFoot {
 
     // An exit or entry must never take the player through a fence, even
     // when both end points are walkable and close enough to the same door.
-    static bool connected(XY a,XY b){
-        if(std::min(a.y,b.y)>-108. && !azure::near(a.x,a.y) && !azure::near(b.x,b.y))return true;
+    static bool connected(XY a,XY b,bool wharf=false){
+        if(!wharf && std::min(a.y,b.y)>-108. && !azure::near(a.x,a.y) && !azure::near(b.x,b.y))return true;
         for(int i=1;i<9;i++){
             const XY p=a+(b-a)*(i/9.);
-            const XY delta=surface(p)-p;
+            const XY delta=(wharf?wharfSurface(p):surface(p))-p;
             if(delta.dot(delta)>1.e-8)return false;
         }
         return true;
@@ -110,7 +112,7 @@ struct OnFoot {
         const XY f=physics::heading(d.car);
         for(double sign:{-1.,1.})for(double offset:{0.,-.64,.64}){
             const XY point=physics::at(d.car)+f.right()*(sign*1.5)+f*offset;
-            bool clear=connected(physics::at(d.car),point);
+            bool clear=connected(physics::at(d.car),point,d.wharf);
             for(int i=0;i<=6 && clear;i++){
                 const XY delta=slide(point,d,i/12.)-point;
                 clear=delta.dot(delta)<1.e-9;
@@ -135,7 +137,7 @@ struct OnFoot {
             const Pose car=slot?d.cars[slot-1].pose:d.car;
             const XY offset=physics::at(pose)-physics::at(car),f=physics::heading(car);
             const double x=offset.dot(f),flank=offset.dot(f.right()),y=std::abs(flank);
-            if(std::abs(x)>1.6 || y<.95 || y>2.45 || !connected(physics::at(car),physics::at(pose)))continue;
+            if(std::abs(x)>1.6 || y<.95 || y>2.45 || !connected(physics::at(car),physics::at(pose),d.wharf))continue;
             // Prefer the nearest door, breaking close ties by view angle.
             const XY reachDoor=f.right()*std::copysign(1.,flank)-offset;
             const double cost=reachDoor.dot(reachDoor)-.28*reachDoor.dot(physics::heading(pose));
@@ -165,9 +167,10 @@ struct OnFoot {
         if(!exitPoint(d,landing))return false;
         *this=OnFoot{};
         active=d.parked=true;
+        atWharf=d.wharf;
         pose=d.driver=landing;
         d.driverVelocity={};
-        floorZ=floorAt(physics::at(pose));
+        floorZ=floorAt(physics::at(pose),d.wharf);
         eyeZ+=floorZ;
         d.speed=d.sideways=d.yawRate=d.slip=d.acceleration=d.handbrake=d.shift=0.;
         d.rpm=900.;
@@ -176,6 +179,7 @@ struct OnFoot {
     void update(Drive& d,FootInput in,double seconds){
         stepped=false;
         if(!active)return;
+        atWharf=d.wharf;
         if(!d.parked){*this=OnFoot{};return;}
         if(std::isfinite(in.yawDelta))pose.yaw=std::remainder(pose.yaw+in.yawDelta,2*pi);
         if(std::isfinite(in.pitchDelta))pitch=limit(pitch+in.pitchDelta,-1.29,1.21);
@@ -203,7 +207,7 @@ struct OnFoot {
             const auto actual=(p-start)*(1./dt);
             velocity=velocity.dot(actual)>0.?Drive::bounded(actual,velocity.magnitude()):XY{};
             speed=velocity.magnitude();
-            floorZ+=(floorAt(p)-floorZ)*(1.-std::exp(-17.*dt));
+            floorZ+=(floorAt(p,d.wharf)-floorZ)*(1.-std::exp(-17.*dt));
             const double run=limit((speed-1.72)/2.63,0.,1.);
             // Each trough in head height coincides with one footfall.
             // Remember crossings across all substeps for the audio mixer.

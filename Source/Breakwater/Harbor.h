@@ -39,6 +39,7 @@ public:
     bw::PhoneQuality Quality;
     bw::TouchDrive Touch;
     bw::OnFoot Foot;
+    bool FirstPerson=false;
     int Portrait=-1;
     FString FootHint;
     bool ExitAvailable=false, EnterAvailable=false, StealAvailable=false;
@@ -58,6 +59,10 @@ private:
     bw::Optics CameraOptics;
     TSharedPtr<class FBWReplayViews,ESPMode::ThreadSafe> ReplayViews;
     class UMaterialInstanceDynamic* WetStreet=nullptr;
+    class UMaterialInstanceDynamic* WetSetts=nullptr;
+    class UMaterialInstanceDynamic* WharfDisplay=nullptr;
+    class UMaterialInstanceDynamic* WharfClear=nullptr;
+    TArray<FVector> WindowGuests;
     void ApplyQuality();
     void StartLog();
     bool TouchBenchmark=false;
@@ -72,6 +77,7 @@ private:
     TSharedPtr<struct FBWPerson> People[bw::Drive::maxPeople],DriverBody;
     AActor* DistrictActor=nullptr;
     TSharedPtr<struct FBWBody> CoupeBody;
+    TSharedPtr<struct FBWQuayBirds> QuayBirds;
     TSharedPtr<struct FBWCockpit> Cockpit;
     TSharedPtr<struct FBWTraffic> Fleet[bw::Drive::trafficCount];
     TSharedPtr<struct FBWFootprints> Footprints;
@@ -86,7 +92,9 @@ private:
     class UMaterialInstanceDynamic* Paint=nullptr;
     bool Braking=false;
     UProceduralMeshComponent* RaceMarks=nullptr;
-    UProceduralMeshComponent *Rotor=nullptr, *Pods[24]={};
+    UProceduralMeshComponent *Streetcar=nullptr,*InboundPCC=nullptr;
+    UProceduralMeshComponent* Signals[2][3]={};
+    UProceduralMeshComponent *Rotor=nullptr, *Pods[36]={};
     class UAudioComponent* MotorAudio=nullptr;
     bw::MotorState Synth;
     double ChaseYaw=0, Lean=0, Dive=0;
@@ -94,6 +102,11 @@ private:
     TSharedPtr<struct FBWRoadEffects> Effects;
     TSharedPtr<struct FBWWater> Water;
 #if WITH_EDITOR
+    bool WharfReview=false,WharfReel=false;
+    int32 WharfFirst=0,WharfEnd=MAX_int32;
+    bool WharfTour=false,WharfFilm=false,WharfLoop=false,WharfBitmap=false;
+    FString TourFolder;
+    TArray<uint8> TourPCM;
     int32 WalkFrame=-1, EncounterFrame=-1, RoomFrame=-1;
     int32 CaptureStage=0;
     bool ShadowStudy=false, CaptureInteractions=false, RecordMotion=false, SampleMotion=false;

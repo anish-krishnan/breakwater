@@ -82,7 +82,7 @@ struct FBWRoadEffects {
             for(const auto* row:{&s.from,&s.to}){
                 for(int j=0;j<Across;++j){
                     auto p=row->at+row->side*X[j];
-                    const double z=bw::groundHeight(p.x,p.y);
+                    const double z=State.surface(p.x,p.y);
                     Tracks.P[k]=FVector(p.x*100,p.y*100,z*100+2.25);
                     // Ground-coloured residue is patchy across the tread.
                     // Keep the noise stationary even as the ring advances.

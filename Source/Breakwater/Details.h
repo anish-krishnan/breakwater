@@ -45,15 +45,15 @@ struct FBWFootprints {
     }
     // Batch all underbodies in one draw. Project each sample onto the
     // surface beneath it so a tire on a curb casts onto the raised paving.
-    void Underbody(bw::Pose pose,bool player){
+    void Underbody(bw::Pose pose,bool player,bool wharf){
         const auto f=bw::physics::heading(pose),r=f.right(),center=bw::physics::at(pose);
-        const bool flat=std::abs(bw::lateral(pose.x,pose.y))<3.;
+        const bool flat=!wharf && std::abs(bw::lateral(pose.x,pose.y))<3.;
         const auto base=Vertices.Num();
         const bool create=!Layer->GetNumSections();
         for(int i=0;i<=18;i++)for(int j=0;j<=12;j++){
             const double x=(i-9.)/9.,y=(j-6.)/6.;
             const auto point=center+f*(.07+x*(player?2.55:2.65))+r*(y*1.24);
-            const double z=flat?0.:bw::groundHeight(point.x,point.y);
+            const double z=flat?0.:wharf?bw::wharfGround(point.x,point.y):bw::groundHeight(point.x,point.y);
             const double edge=x*x*x*x+y*y*y*y;
             const double weight=.78*bw::limit((1.-edge)*1.2,0.,1.);
             Vertices.Emplace(point.x*100.,point.y*100.,z*100.+2.6);
@@ -64,8 +64,8 @@ struct FBWFootprints {
             }
         }
         for(int k=0;k<4;++k){
-            const auto tire=bw::Drive::tirePatch(pose,k).center;
-            Spot({tire.x,tire.y,pose.yaw},bw::groundHeight(tire.x,tire.y)+.01,.345,player?.237:.20,.76);
+            const auto tire=bw::Drive::tirePatch(pose,k,wharf).center;
+            Spot({tire.x,tire.y,pose.yaw},(wharf?bw::wharfGround(tire.x,tire.y):bw::groundHeight(tire.x,tire.y))+.01,.345,player?.237:.20,.76);
         }
     }
     void Refresh(const bw::Drive& Sim,const TArray<FVector>& Guests,const bw::PlayerGait& Driver){
@@ -77,8 +77,8 @@ struct FBWFootprints {
             Index.Reset();
         }
         Vertices.Reset();Colors.Reset();
-        Underbody(Sim.car,!Sim.vehicleId(0));
-        for(int i=0;i<FleetSize;++i)Underbody(Sim.trafficPose(i),!Sim.vehicleId(i+1));
+        Underbody(Sim.car,!Sim.vehicleId(0),Sim.wharf);
+        for(int i=0;i<FleetSize;++i)Underbody(Sim.trafficPose(i),!Sim.vehicleId(i+1),Sim.wharf);
         const auto Eye=bw::physics::at(Sim.parked?Sim.driver:Sim.car);
         const int Walkers=Sim.fullDistrict()?bw::Drive::walkerTotal:bw::Drive::replayWalkers;
         for(int i=0;i<Walkers;i++){
@@ -95,11 +95,11 @@ struct FBWFootprints {
             }
             const auto G=bw::personGait(Sim,i);
             const double fall=Sim.people[i].fall;
-            Spot(G.root,G.ground,.54,.38,.17+.50*fall*fall);
+            Spot(G.root,G.ground,.54,.38,(Sim.wharf?.31:.17)+.50*fall*fall);
             // Keep the batch index count constant when the wrist lifts.
             if(bw::walkerLook(i)==3){
                 const auto Hand=G.plant?bw::plantedPalm(G):bw::V(G.root.x,G.root.y,1.);
-                const double Z=bw::groundHeight(Hand.x,Hand.y);
+                const double Z=Sim.wharf?bw::wharfGround(Hand.x,Hand.y):bw::groundHeight(Hand.x,Hand.y);
                 const double Weight=bw::limit(1.-(Hand.z-Z)/.18,0.,1.);
                 Spot({Hand.x,Hand.y,G.root.yaw+bw::turn},Z,.18,.105,.78*Weight);
             }
@@ -127,13 +127,30 @@ struct FBWFootprints {
         // follows the planted sole and fades on toe-off and in flight.
         for(const auto& Sole:Driver.soles){
             const auto P=Sole.anchor;
-            const auto Z=bw::OnFoot::floorAt(P);
+            const auto Z=bw::OnFoot::floorAt(P,Sim.wharf);
             const double Lift=bw::limit(Sole.lift*7.,0.,1.);
             Spot({P.x,P.y,Sole.yaw},Z,.255+.065*Lift,.123+.05*Lift,
                  Sim.parked?.64*(1.-Lift):0.,true);
         }
-        for(const auto& G:Guests)Spot({G.X,G.Y,0},G.Z,.46,.46,.49);
-        for(size_t i=0;i<bw::streetObjects().size();++i){
+        for(const auto& G:Guests)Spot({G.X,G.Y,0},G.Z,.46,.46,Sim.wharf?.59:.49);
+        if(Sim.wharf){
+            // Streetcars can disappear for a race, so they cast no
+            // permanent shadow into the road bake. Feather overlapping
+            // patches just above the rail heads. Each samples its local
+            // grade. Keep the contact layer's topology fixed in replay.
+            const bool present=!Sim.race.active && !Sim.demo;
+            auto underTram=[&](double x,double y,double yaw){
+                for(int i=-4;i<=4;i++){
+                    const double u=1.394*i;
+                    const double px=x+std::cos(yaw)*u,py=y+std::sin(yaw)*u;
+                    Spot({px,py,yaw},bw::wharfGrade(px,py)+.017,
+                         std::abs(i)==4?1.66:2.32,1.61,present?.682:0.);
+                }
+            };
+            underTram(bw::wharfPath::platform,bw::wharfPath::track,bw::pi);
+            underTram(-149.6,85.,bw::turn);
+        }
+        for(int i=0;i<Sim.propCount;++i){
             const auto& O=Sim.props[i];
             auto P=O.pose;
             const double Tilt=std::sin(O.tilt);
@@ -163,7 +180,7 @@ struct FBWTraffic {
     TArray<FVector2D> LampUV;
     bool BrakeLit=false,HazardLit=false;
     bool Tall=false,Seated=true,Player=false;
-    int32 SeatStart=0;
+    int32 SeatStart=0,WharfDriver=0;
     double Last[4]={};
     void Add(AActor* Car,const bw::Mesh& M,UMaterialInterface* Material,bool Gloss=false,double Emission=0.){
         check(!M.data.empty());
@@ -176,10 +193,14 @@ struct FBWTraffic {
         }
         for(const auto& V:M.data)Surface.Rest.Add(V.pos);
     }
-    FBWTraffic(AActor* Car,int Style,bw::RGB Tint,UMaterialInterface* Mat,UMaterialInterface* Finish,UMaterialInterface* Glass,bool Taxi=false,bool Surf=false,int Racer=-1){
+    FBWTraffic(AActor* Car,int Style,bw::RGB Tint,UMaterialInterface* Mat,UMaterialInterface* Finish,UMaterialInterface* Glass,bool Taxi=false,bool Surf=false,int Racer=-1,int WharfIdentity=0){
         bw::Mesh Shell,Panes,Lights,Paint,Trim,Driver;
         Tall=Style==1;
+        WharfDriver=Racer<0?WharfIdentity:0;
         if(Racer>=0)bw::racing::build(Racer,Shell,Panes,Lights,Driver);
+        else if(WharfIdentity)
+            bw::wharf::fleet::assemble(bw::wharf::fleet::moving(WharfIdentity),WharfIdentity,Tint,
+                                       Shell,Panes,Lights,&Driver,Taxi,Surf);
         else bw::commuter(Style,Tint,Shell,Panes,Lights,&Driver,Taxi,Surf);
         for(const auto& V:Shell.data){
             bool Coated=V.rgb==Tint || V.rgb==0xb6c0c5 || V.rgb==0x58646f;
@@ -243,10 +264,18 @@ struct FBWTraffic {
             TArray<FColor> Colors;
             if(Trim && ChangeDriver){
                 Player=IsPlayer;
-                const auto Figure=bw::motorcoach::occupant(Tall,Player);
+                const auto Figure=WharfDriver?bw::wharf::fleet::driverPortrait(Tall,WharfDriver,Player)
+                                              :bw::motorcoach::occupant(Tall,Player);
                 check(SeatStart+int32(Figure.data.size())==Surface.Rest.Num());
                 const auto& Buffer=Surface.Part->GetProcMeshSection(0)->ProcVertexBuffer;
                 Colors.Reserve(Buffer.Num());
+                // Carry the replacement portrait's normals into the existing
+                // section. Most trim updates can leave normals untouched.
+                if(WharfDriver){
+                    N.Reset(Buffer.Num());
+                    for(int32 I=0;I<SeatStart;I++)N.Emplace(Buffer[I].Normal);
+                    for(const auto& V:Figure.data)N.Emplace(V.n.x,V.n.y,V.n.z);
+                }
                 for(int32 I=0;I<SeatStart;I++)Colors.Add(Buffer[I].Color);
                 for(const auto& V:Figure.data){
                     Surface.Rest[Colors.Num()]=V.pos;
@@ -255,7 +284,7 @@ struct FBWTraffic {
                 }
             }
             P.Reset(Surface.Rest.Num());
-            N.Reset(Surface.Normals.Num());
+            if(!(Trim && ChangeDriver && WharfDriver))N.Reset(Surface.Normals.Num());
             for(int32 I=0;I<Surface.Rest.Num();I++){
                 // Collapse only the unoccupied figure. The trim, seats and
                 // steering wheel retain their positions, even after a crash.

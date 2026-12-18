@@ -1,6 +1,7 @@
 // Standalone deterministic diffuse visibility and color bleed baker.
 // All wrapping, geometry and normals come from the game in metre coordinates.
 #include "PortLight.h"
+#include "Wharf.h"
 #include "LightProbes.h"
 #include "SolarVisibility.h"
 #include "FacadeDetail.h"
@@ -21,7 +22,7 @@ V min3(V a,V b){return {std::min(a.x,b.x),std::min(a.y,b.y),std::min(a.z,b.z)};}
 V max3(V a,V b){return {std::max(a.x,b.x),std::max(a.y,b.y),std::max(a.z,b.z)};}
 V color(RGB rgb){return V((rgb>>16)&255,(rgb>>8)&255,rgb&255)*(1./255);}
 uint8_t byte(float x){return uint8_t(limit(x*255.+.5,0,255));}
-const V sun(.8997,.4006,.1736);
+V sun(.8997,.4006,.1736);
 struct Triangle { V p,a,b,mid;RGB rgb;bool emissive; };
 struct Node{
     V lo{1e5,1e5,1e5},hi{-1e5,-1e5,-1e5};
@@ -246,7 +247,7 @@ struct SurfaceHit {
         return shadow.index<0?incidence:0.f;
     }
 };
-const V sunColor(1.1,.76,.44);
+V sunColor(1.1,.76,.44);
 // One cosine-weighted path per primary sample. A wall in shade can still
 // receive warm light from a sunlit return, or from a fixture around a corner.
 // The fixture grid already estimates direct emission at the receiver.
@@ -340,10 +341,10 @@ void bake(const char* label,Mesh& m,int samples,float radiusLimit,float strength
 }
 // One small local reflection atlas, sampled by the glazed surfaces in the
 // foreground. The analytic sun remains in the light, outside the atlas.
-void panorama(bool bay=false){
+void panorama(bool bay=false,bool sf=false){
     constexpr int w=1024;
     const int h=bay?1024:512;
-    std::ifstream file("Build/T_Sunset.tga",std::ios::binary);
+    std::ifstream file(sf?"Build/Lighting/T_WharfSky.tga":"Build/T_Sunset.tga",std::ios::binary);
     std::vector<uint8_t> sky(3072*1024*3);
     file.seekg(18);file.read(reinterpret_cast<char*>(sky.data()),sky.size());
     if(!file)std::abort();
@@ -362,7 +363,9 @@ void panorama(bool bay=false){
                 u=.5+std::atan2(d.y,d.x)/(2*pi);
                 e=std::asin(limit(d.z,0.,1.));
             }
-            Ray ray(bay?V(60.,-50.,-1.50):V(35.,1.,1.95),d,bay?880:360);
+            const auto center=sf?(bay?V(-93.,-15.,-.85):V(40.,1.,1.95)):
+                                 (bay?V(60.,-50.,-1.50):V(35.,1.,1.95));
+            Ray ray(center,d,bay?880:360);
             ray.trace();
             int pixel=(std::min(1023,int((turn-e)/(turn+.2)*1024))*3072+int(u*3072)%3072)*3;
             V rgb=V(sky[pixel+2],sky[pixel+1],sky[pixel])*(1./255);
@@ -385,7 +388,8 @@ void panorama(bool bay=false){
         }
         img[index]={byte(avg.z),byte(avg.y),byte(avg.x)};
     });
-    std::ofstream out(bay?"Build/Lighting/T_Bay.tga":"Build/Lighting/T_Marina.tga",std::ios::binary);
+    std::ofstream out(sf?(bay?"Build/Lighting/T_WharfBay.tga":"Build/Lighting/T_WharfMarina.tga"):
+                          (bay?"Build/Lighting/T_Bay.tga":"Build/Lighting/T_Marina.tga"),std::ios::binary);
     uint8_t header[18]={0,0,2};
     header[13]=w/256;header[15]=h/256;header[16]=24;header[17]=32;
     out.write(reinterpret_cast<const char*>(header),18);
@@ -395,8 +399,43 @@ void panorama(bool bay=false){
 #include "ActorLight.inl"
 #include "SolarVisibility.inl"
 #include "StreetLight.inl"
+#include "WharfMirror.inl"
 }
 int main(int argc,char** argv){
+    const bool mirrors=argc==2 && std::string(argv[1])=="--wharf-mirror";
+    if(mirrors || (argc==2 && std::string(argv[1])=="--wharf")){
+        sun=SolarVisibility::axis(true);
+        // Brighter afternoon key for indirect light and reflected surfaces.
+        sunColor=V(1.25,1.09,.90);
+        bw::wharf::Scene district;
+        district.build();
+        for(auto* part:{&district.solid,&district.panes,&district.hardware,&district.paving,&district.street})add(*part);
+        add(district.stems);
+        add(district.fronds);
+        // The raster shadow pass tests every leaf texel. Only take one
+        // in six sprays as an opaque proxy in the diffuse hemisphere.
+        Mesh subset;
+        for(size_t i=0;i<district.leaves.data.size();i+=72)
+            subset.data.insert(subset.data.end(),district.leaves.data.begin()+i,district.leaves.data.begin()+i+12);
+        add(subset);
+        add(district.lamps,true);
+        build(0,int(faces.size()));
+        bakeWharfMirror();
+        if(mirrors)return 0;
+        gatherLights();
+        bake("WharfSolid",district.solid,32,8.5f,.84f);
+        bake("WharfHardware",district.hardware,20,5.f,.76f);
+        bake("WharfStreet",district.street,36,9.f,.75f);
+        bake("WharfPaving",district.paving,32,6.f,.73f);
+        bake("WharfPanes",district.panes,16,4.f,.67f);
+        panorama(false,true);
+        panorama(true,true);
+        bakeStreet(false,true);
+        bakeStreet(true,true);
+        bakeSun(true);
+        bakeActors(true);
+        return 0;
+    }
     const bool waterOnly=argc==2 && std::string(argv[1])=="--water-only";
     const bool roadOnly=argc==2 && std::string(argv[1])=="--road-only";
     if(argc!=1 && !waterOnly && !roadOnly)return 2;

@@ -29,6 +29,66 @@ struct HairMotion {
         return offset;
     }
 };
+// Three soft masks ride in the unused vertex tint above the collar on
+// street scans. Anchor the eye bags, lower lip and cheek to that scan's
+// own landmarks. The mobile material only needs filtered vertex values.
+struct Pigment {double socket,flush,oil;};
+inline Pigment pigment(V p,int id){
+    const auto& f=cast[id];
+    const double y=1000.*p.y,z=1000.*p.z;
+    const double side=std::abs(y-.5*(f.left+f.right));
+    const double front=life::smooth((p.x-.032)/.049);
+    const double dy=std::abs(y-(y<0?f.left:f.right));
+    const double dz=z-(y<0?f.zLeft:f.zRight);
+    auto patch=[](double a,double b){return 1.-life::smooth(a*a+b*b);};
+    const double orbit=patch(dy/28.,(dz+5.)/20.);
+    const double fold=patch((side-19.)/11.,(dz+50.)/24.);
+    const double chin=patch((y-f.mouthY)/23.,(z-f.mouthZ+12.)/11.);
+    const double shadow=front*std::max({.71*orbit,.45*fold,.83*chin});
+    const double lips=patch((y-f.mouthY)/32.,(z-f.mouthZ)/11.);
+    const double cheek=patch((side-39.)/39.,(dz+29.)/29.);
+    const double ear=patch((side-84.)/23.,(dz+19.)/51.);
+    const double nose=patch(side/21.,(dz+20.)/38.);
+    const double brow=patch(side/53.,(dz-42.)/36.);
+    const double blush=std::max(.73*ear,front*std::max({lips,.51*cheek,.38*nose}));
+    const double shine=front*std::max({nose,.71*brow,.77*lips});
+    return {shadow,blush,limit(.36+.64*shine-.24*ear-.18*cheek,0.,1.)};
+}
+// Low-frequency facial relief in bind space. The mobile scans have
+// large triangles on the cheeks, so place the broad anatomical folds
+// in the normals and cavity channel before packing the vertex stream.
+// No cheek geometry moves and the registered eyelid seam stays fixed.
+struct Relief { V slope; double shade=1.; };
+inline Relief relief(V p,int id){
+    if(p.x<.044f || p.z<1.50f || p.z>1.76f)return {};
+    const auto& f=cast[id];
+    const double y=1000.*p.y,z=1000.*p.z;
+    const double sign=y<0.?-1.:1.;
+    const double side=std::abs(y-f.mouthY);
+    const double eye=sign*(y-(y<0.?f.left:f.right));
+    const double dz=z-(y<0.?f.zLeft:f.zRight);
+    const double mouth=z-f.mouthZ;
+    const double front=life::smooth((p.x-.044)/.038)*(1.-life::smooth((side-58.)/17.));
+    const double crease=(id==6 || id==9)?1.23:(id==2 || id==8)?.96:.73;
+    auto band=[](double x){return 1.-life::smooth(x*x);};
+    const double lid=(dz+11.4-.021*eye*eye)/6.7;
+    const double trough=band(lid)*band(eye/25.);
+    const double brow=(dz-15.+.012*eye*eye-.11*eye)/9.;
+    const double ridge=band(brow)*band(eye/33.);
+    const double nose=(side-13.+.39*(dz+30.))/7.;
+    const double fold=band(nose)*band((dz+47.)/28.);
+    const double ala=band((side-10.)/8.)*band((dz+35.)/5.6);
+    const double lip=band((side-1.)/26.)*band((mouth+2.5)/8.);
+    const double dimple=band((side-23.)/7.)*band(mouth/8.);
+    const double chin=band((mouth+11.)/5.1)*band(side/20.);
+    const double shadow=front*(crease*(.145*trough+.164*fold+.11*dimple)+
+                              .24*ala+.108*chin+.048*lip);
+    const double horizontal=sign*(.32*crease*nose*fold+.073*dimple+.063*ala);
+    const double vertical=.35*brow*ridge-.36*crease*lid*trough-.121*ala+
+                          .036*lip*(mouth+2.5)-.082*chin;
+    return {V(0.,horizontal,vertical)*front,1.-limit(shadow,0.,.32)};
+}
+
 struct Finish {
     double oil, hair, u, v;
     V across;
@@ -87,7 +147,7 @@ struct Lock {
 inline bool flyaway(Lock& lock,V p,V n,int id,uint32_t seed){
     if(id==4)return false;
     const double height=p.z-.0005*(cast[id].zLeft+cast[id].zRight);
-    const bool longHair=id==0 || id==3;
+    const bool longHair=id==0 || id==3 || id==7 || id==9;
     const bool side=longHair && height>-.10 && std::abs(p.y)>.094 && p.x<.073;
     if(!side && (height<.038 || (height<.076 && p.x>.045)))return false;
     if(height<.024 && n.z<-.24)return false;

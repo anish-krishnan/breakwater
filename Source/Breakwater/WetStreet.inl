@@ -7,12 +7,12 @@ struct FBWWetStreet {
     static bool IsRunoff(const UMaterialInterface* Mat){
         if(!Mat)return false;
         const FName Name=Mat->GetFName();
-        return Name==TEXT("M_Runoff") || Name==TEXT("M_RunoffLive");
+        return Name==TEXT("M_WharfRunoffSetts") || Name==TEXT("M_WharfRunoffLive") || Name==TEXT("M_Runoff") || Name==TEXT("M_RunoffLive");
     }
     static UMaterialInstanceDynamic* Bind(AActor* Owner,UMaterialInterface* Live){
         // The generated district actor is the outer. A second district,
         // including a PIE copy, has its own namespace and camera uniforms.
-        static const FName Key(TEXT("M_RunoffLive"));
+        const FName Key=Live->GetFName();
         if(auto* Existing=FindObjectFast<UMaterialInstanceDynamic>(Owner,Key))return Existing;
         return UMaterialInstanceDynamic::Create(Live,Owner,Key);
     }

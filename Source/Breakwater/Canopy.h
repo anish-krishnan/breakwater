@@ -217,21 +217,21 @@ inline void strelitzia(Mesh& m,V root,double scale,int seed){
 
 // All positions are in metres. Two-sided blades share an atlas-free leaf
 // material, so the whole grove can be batched independently of the stems.
-inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
+inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j,bool broadCrown){
     flora::Random random(j);
     auto sample=[&](){return random.next();};
     auto vary=[&](){return random.signedUnit();};
     using flora::tint;
     const V up(0,0,1);
     const double phase=2.*pi*sample(), height=6.72+4.38*sample();
-    const double lean=1.85*vary(), bend=.56*vary();
+    const double lean=(broadCrown?.662:1.85)*vary(), bend=(broadCrown?.112:.56)*vary();
     // A curved lower bole that gradually rights itself toward the crown.
     auto stem=[&](double t){
         return V(x+lean*t*(1.78-.78*t)+bend*std::sin(t*pi),
                  y+.34*t*std::cos(phase)+.107*std::sin(2.*pi*t),height*t);
     };
     const V top=stem(1.);
-    const double girth=.167+.045*sample();
+    const double girth=(broadCrown?.283:.167)+.045*sample();
     const double tone=.89+.25*sample();
     constexpr int sides=10;
     // Sand and cast drain slots at the base of every street tree. The dark
@@ -267,7 +267,8 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
     auto ring=[&](double t,double offset,double light,double tilt,int band,bool first){
         const double r=girth*(1.-.25*t+.88*std::exp(-32.*t)+.37*std::pow(t,16.))+offset;
         const V center=stem(t),axis=(stem(t+.01)-stem(t-.01)).unit();
-        const RGB barkColor=t>.88?0x7f6b49:t<.036?0x655544:0xa39783;
+        const RGB barkColor=broadCrown?(t>.77?0x59432d:t<.089?0x493e29:0x70604d):
+                            t>.88?0x7f6b49:t<.036?0x655544:0xa39783;
         for(int n=0;n<sides;++n){
             const double angle=phase+n*2.*pi/sides;
             const V radial(std::cos(angle),std::sin(angle),0);
@@ -284,7 +285,7 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
     };
     ring(0.,0.,.64,.32,0,true);
     ring(.032,.007,.78,.16,0,false);
-    const int bands=11+int(.6*(height-6.));
+    const int bands=broadCrown?int(height*3.6):11+int(.6*(height-6.));
     for(int i=0;i<bands;i++){
         const double t=.072+.89*(i+.13*vary())/bands;
         const double balance=.95+.08*vary();
@@ -294,6 +295,33 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
     }
     ring(1.,0.,.69,0.,bands,false);
     bark.pole(top-up*.125,top+up*.145,.177,0x695035,8);
+    if(broadCrown){
+        // Remnant leaf bases form interleaving diamond-shaped courses.
+        // Use a second random sequence so crown age can change without
+        // changing the bark pattern on neighbouring stems.
+        flora::Random scars(257+j);
+        for(int level=0;level<29;level++){
+            const double t=.044+.0316*level;
+            if(t<.65 && scars.next()<.43)continue;
+            const double rr=girth*(1.-.25*t+.88*std::exp(-32.*t)+.37*std::pow(t,16.));
+            for(int i=0;i<8;i++){
+                if(t<.66 && scars.next()<.26)continue;
+                double a=phase+2*pi*i/8.+level*.41+.081*scars.signedUnit();
+                const V radial(std::cos(a),std::sin(a)),crossScar(-radial.y,radial.x);
+                const double growth=limit((t-.42)*1.98,0.,1.);
+                const V foot=stem(t)+radial*(rr+.005);
+                const V topScar=foot+up*(.104+.072*scars.next())+radial*(.008+.027*growth);
+                const V low=foot-up*.133-radial*.031;
+                const V l=foot-crossScar*(.404*rr)-radial*.016,r=foot+crossScar*(.404*rr)-radial*.016;
+                const V ridge=foot+up*.044+radial*(.041+growth*.059);
+                const RGB pigment=tint(t<.24?0x685944:0x8d7352,.72+.43*scars.next());
+                bark.tri(l,low,ridge,tint(pigment,.72));
+                bark.tri(low,r,ridge,tint(pigment,.80));
+                bark.tri(r,topScar,ridge,pigment);
+                bark.tri(topScar,l,ridge,tint(pigment,1.15));
+            }
+        }
+    }
     // Leaf bases cut back at irregular heights; old fibres hug the growing tip.
     for(int i=0;i<14;++i){
         const double a=phase+2.399963*i;
@@ -305,7 +333,7 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
         bark.tri(rim-across*.079,rim+across*.079,rim+up*.085+outward*.012,0xb48e5d);
     }
     // A compact cluster of green and amber fruit below the oldest petioles.
-    const int fruitCount=3+int(4.*sample());
+    const int fruitCount=broadCrown?0:3+int(4.*sample());
     for(int i=0;i<fruitCount;++i){
         const double a=phase+i*.62;
         const double drop=.29+.16*(i%2)+.05*sample();
@@ -327,7 +355,7 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
     const double spread=.907+.213*sample();
     const double breeze=.24+.62*sample();
     const int spent=int(3.*sample());
-    const int frondCount=19+int(6.*sample());
+    const int frondCount=(broadCrown?27:19)+int(6.*sample());
     // Exposed crowns grow downwind. On a sheltered tree the emerging
     // spear leaves are straighter and the crown has a rounder outline.
     const double exposure=.19*(breeze-.24);
@@ -357,13 +385,14 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
         const double a=phase+2.399963*k+.24*vary();
         const V forward(std::cos(a),std::sin(a),0),crosswise(-forward.y,forward.x,0);
         const V root=top+up*(.24-.48*age)+forward*.065;
-        const double launch=1.47-1.15*age+.212*vary()-(dry?.45:0.)-exposure*forward.x;
-        const double curve=.62+1.37*std::sin(1.93*age)+.19*vary()+sag-(dry?.56:0.);
+        const double launch=1.47-(broadCrown?1.:1.15)*age+.212*vary()-(dry?.45:0.)-exposure*forward.x;
+        const double curve=.62+(broadCrown?1.19:1.37)*std::sin(1.93*age)+.19*vary()+sag-(dry?.56:0.);
         const double reach=spread*(4.21+.73*vary())*(k<3?.71+.08*k:dry?.62:1.);
         const double twist=1.04*vary(), drift=.66*vary();
-        const double width=(k<3?.39:dry?.51:.801)+.095*vary();
+        const double width=(k<3?.39:dry?.51:broadCrown?.648:.801)+.095*vary();
         const double bright=tone*(.88+.19*sample());
-        const RGB hue=dry?0x997947:k<4?0x9aad59:k<11?0x718d46:k<16?0x517445:0x66743c;
+        const RGB hue=broadCrown?(dry?0x886732:k<5?0x89964c:k<13?0x667a42:k<20?0x506b43:0x4a5b38):
+                      dry?0x997947:k<4?0x9aad59:k<11?0x718d46:k<16?0x517445:0x66743c;
         // Integrate the tangent of the drooping spine. Arc length stays
         // approximately constant even when a leaflet curls back on itself.
         auto spine=[&](double t){
@@ -388,7 +417,7 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
         // Alternate a curved cluster of pinnae with a narrow split blade.
         // Broad shoulders hold their coverage in motion while the tips droop
         // under gravity. Both use the same opaque, two-sided foliage batch.
-        const int count=int((dry?20.:k<3?25.:31.)+2.*vary());
+        const int count=int((dry?20.:k<3?25.:broadCrown?42.:31.)+2.*vary());
         const double dt=.822/count;
         for(int s:{-1,1}){
             const double start=.132+.024*sample();
@@ -412,7 +441,7 @@ inline void coconut(Mesh& bark,Mesh& leaves,double x,double y,int j){
                 const double curl=.21+.38*age+.074*vary()+shoulder+(dry?.38:0.);
                 const double sweep=.31+.55*f+.04*vary()+kink*group+(k<3?.38:0.);
                 const bool split=(n%2 || sample()<(dry?.32:.048));
-                const double next=t+dt*((split?1.09:1.46)+.096*vary());
+                const double next=t+dt*((broadCrown?(split?.811:1.014):(split?1.09:1.46))+.096*vary());
                 const V p=spine(t),q=spine(next);
                 const V chord=q-p;
                 const V span=(lateral+tangent*sweep)*w;

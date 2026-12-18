@@ -15,5 +15,9 @@ int main(){
     for(int i=0;i<30;++i)b.step(-6,-15,.5,.5,false,1.f/30);
     assert(std::abs(a.bias-b.bias)<.00001f);
     assert(std::abs(a.step(-6,-7,1,1,true,0,true)-.19f)<.00001f);
+    const auto bay=meter.step(-6,-15,.5,.5,false,.03f,true,true);
+    assert(bay>-.04f && bay<.04f);
+    assert(bay==meter.step(72,5,.5,.5,false,.03f,true,true));
+    assert(meter.step(0,0,1,1,false,.03f,true,true)==-.21f);
     puts("Exposure: lobby threshold, shade, camera cuts and frame rate independence passed");
 }

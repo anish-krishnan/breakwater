@@ -64,10 +64,7 @@ struct FBWCockpit {
             }
         }
         if(!Open)return;
-        const double S=bw::runoff::station(Origin.x,Origin.y);
-        const double Yaw=bw::route(S).yaw;
-        Body.Glazing->SetVectorParameterValue(TEXT("PortStation"),FLinearColor(S/bw::runoff::spacing,
-            bw::lateral(Origin.x,Origin.y),std::cos(Yaw),std::sin(Yaw)));
+        Body.Glazing->SetVectorParameterValue(TEXT("PortStation"),ReflectionFrame(Origin,D.wharf));
         const bool Occupied=!Slot && (D.demo || D.hasDriver(0));
         if(!Occupied){LastPose=-100.;return;}
         // Refresh the scan at 24 Hz, immediately after re-entry and on sharp

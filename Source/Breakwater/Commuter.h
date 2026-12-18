@@ -92,35 +92,82 @@ inline Mesh occupant(bool tall,bool player){
     return figure;
 }
 
+// Optional die and greenhouse measurements for the Wharf fleet. The
+// original Harbor series and rival shells keep their original tooling.
+enum class Body { Harbor, Saloon, Sport, Electric, Hatch, Estate, Trail, Van };
+// A high-roof van has a raised driving position. Keep the wheel,
+// console, driver and seat on the same riser through a seat exchange.
+// Empty kerbside bodies keep the existing stowed steering position.
+inline double cabinRise(Body body,bool tall,bool curbside){
+    return body==Body::Van && !curbside?.372:tall?.155:0.;
+}
 struct Coach {
     bool tall;
     RGB paint;
     Mesh& shell;
     Mesh& windows;
     Mesh& running;
-    double back()const{return tall?-2.244:-2.332;}
-    double nose()const{return tall?2.292:2.254;}
+    // Keep the entire wheel-arch profile on stationary curbside cars.
+    // Reduce only the smooth patch interiors and secondary trim.
+    bool curbside=false;
+    Body model=Body::Harbor;
+    bool utility()const{return model==Body::Van || model==Body::Trail;}
+    bool low()const{return model==Body::Electric || model==Body::Sport;}
+    bool shortTail()const{return model==Body::Hatch || utility();}
+    template<class Point> void skin(Mesh& m,int nx,int ny,int winding,RGB tint,Point point) const {
+        if(curbside){
+            if(nx>=5 && nx<=20)nx=(nx+1)/2;
+            if(ny>=5)ny=(ny+1)/2;
+        }
+        motorcoach::skin(m,nx,ny,winding,tint,point);
+    }
+    double back()const{return model==Body::Hatch?-2.202:tall?-2.244:-2.332;}
+    double nose()const{return model==Body::Hatch?2.173:tall?2.292:2.254;}
     double skirt()const{return tall?.206:.157;}
     double arch()const{return tall?.426:.401;}
-    double peak()const{return tall?1.646:1.452;}
+    double peak()const{
+        switch(model){
+            case Body::Van:return 1.938;
+            case Body::Trail:return 1.766;
+            case Body::Hatch:return 1.541;
+            case Body::Sport:return 1.409;
+            case Body::Electric:return 1.478;
+            default:return tall?1.646:1.452;
+        }
+    }
     double width(double x)const{
         // Broad hips taper into the two bumpers.
         double d=std::min(std::abs(x+1.292),std::abs(x-1.35));
         return .993+(tall?.017:0.)+.036*std::exp(-sq(d/.56))-.073*ease((std::abs(x)-1.7)/.64);
     }
     double belt(double x)const{
-        return (tall?1.047:.937)-.031*x-.092*ease((x-1.35)/.94)-.037*ease((-x-1.94)/.42);
+        const double front=ease((x-1.35)/.94),tail=ease((-x-1.94)/.42);
+        if(utility())return 1.066-.012*x-.041*front-.021*tail;
+        if(low())return .938-.037*x-.131*front-.073*tail;
+        return (tall?1.047:.937)-.031*x-.092*front-.037*tail;
     }
     double waist(double x,double z)const{
         double d=belt(x)-z;
+        // Smooth the press line below the upper shoulder. The narrow
+        // legacy highlight was subpixel at the parked-car mesh density.
+        if(model!=Body::Harbor)
+            return width(x)*(.922+.078*ease(d/.176)-.026*ease((d-.228)/.317)
+                   -.056*ease((d-.411)/.394)+.006*std::exp(-sq((d-.215)/.093)));
         return width(x)*(.922+.078*ease(d/.17)-.025*ease((d-.21)/.24)
                -.05*ease((d-.52)/.31)+.009*std::exp(-sq((d-.215)/.039)));
     }
     double roundEnd(double x,double q)const{
         double f=ease((std::abs(x)-1.77)/.49);
-        return x-std::copysign(f*(.035*q*q+.166*sq(q*q*q)),x);
+        if(model!=Body::Harbor)
+            return x-std::copysign(f*(.071*q*q+(utility()?.079:.119)*sq(q*q*q)),x);
+        return x-std::copysign(f*(.035*q*q+(utility()?.091:.166)*sq(q*q*q)),x);
     }
     double bumper(double x,double z)const{
+        if(model!=Body::Harbor){
+            const double draw=.061*ease((skirt()+.143-z)/.153)+.029*ease((z-belt(x)+.114)/.114);
+            const double bead=.018*std::exp(-sq((z-skirt()-.237)/.141));
+            return (x<0?-1.:1.)*ease((std::abs(x)-1.89)/.352)*(bead-draw);
+        }
         double taper=.064*ease((skirt()+.228-z)/.228)+.025*ease((z-belt(x)+.153)/.153);
         double rib=.021*std::exp(-sq((z-skirt()-.242)/.103));
         return (x<0?-1.:1.)*ease((std::abs(x)-1.89)/.352)*(rib-taper);
@@ -140,6 +187,16 @@ struct Coach {
         const double x=k>0?nose():back();
         return {roundEnd(x,t)+bumper(x,z)+k*depth,waist(x,std::min(z,belt(x)))*t,z};
     }
+    // Carry the same normal across the shoulder and the panel returns.
+    // A fixed derivative in X and Z keeps the moving arch boundary from
+    // breaking up reflections on an otherwise continuous stamped panel.
+    V coachNormal(double x,double z,int k)const{
+        const V u=sidePoint(x+.009,z,k)-sidePoint(x-.009,z,k);
+        const V v=sidePoint(x,z+.009,k)-sidePoint(x,z-.009,k);
+        const double top=ease((z-belt(x)+.083)/.082);
+        const double corner=x>0?ease((x-nose()+.114)/.114):-ease((back()-x+.114)/.114);
+        return (v.cross(u).unit()*k+V(corner*.638,0,top*.863)).unit();
+    }
     // Lower section including real cut-through wheel arches and return lips.
     void body(bool coupe=false){
         const double r=arch();
@@ -151,6 +208,11 @@ struct Coach {
             if(axle<0)for(int j=-4;j<=4;j++)xx.push_back(j*.177);
         }
         xx.insert(xx.end(),{1.95,2.09,nose()});
+        if(model!=Body::Harbor){
+            xx[1]=back()+.134;
+            xx.insert(xx.begin()+1,back()+.06);
+            xx.insert(xx.end()-1,nose()-.054);
+        }
         auto at=[&](double u){return xx[size_t(std::round(u*(xx.size()-1)))];};
         int count=int(xx.size())-1;
         auto floorHeight=[&](double x){
@@ -158,10 +220,24 @@ struct Coach {
             return d>r+1e-5?skirt():.353+std::sqrt(std::max(0.,r*r-d*d));
         };
         for(int k:{-1,1}){
-            skin(shell,count,8,-k,paint,[&](double u,double v){
-                double x=at(u);
-                return sidePoint(x,blend(floorHeight(x),belt(x),1.-std::pow(1.-v,1.48)),k);
-            });
+            if(model==Body::Harbor){
+                skin(shell,count,8,-k,paint,[&](double u,double v){
+                    double x=at(u);
+                    return sidePoint(x,blend(floorHeight(x),belt(x),1.-std::pow(1.-v,1.48)),k);
+                });
+            }else{
+                // Matching seven longitudinal rows at both returns.
+                auto column=[&](double x,int level){
+                    constexpr double v[]={0,.127,.292,.507,.722,.831,.927,1.};
+                    const double z=blend(floorHeight(x),belt(x),v[level]);
+                    return Vertex{sidePoint(x,z,k),coachNormal(x,z,k),paint};
+                };
+                for(int i=0;i<count;i++)for(int j=0;j<7;j++){
+                    const double x0=xx[i+(k>0)],x1=xx[i+(k<0)];
+                    auto a=column(x0,j),b=column(x1,j),c=column(x1,j+1),d=column(x0,j+1);
+                    shell.data.insert(shell.data.end(),{a,b,c,a,c,d});
+                }
+            }
             skin(shell,count,1,k,trim,[&](double u,double v){
                 double x=at(u);
                 return sidePoint(x,floorHeight(x),k,-.297*v);
@@ -176,7 +252,7 @@ struct Coach {
                     };
                     shell.tri({axle,k*.671,.353},archPoint(j),archPoint(j+1),black);
                 }
-                skin(shell,16,2,-k,tall?trim:paint,[&](double u,double v){
+                motorcoach::skin(shell,16,2,-k,tall?trim:paint,[&](double u,double v){
                     double a=u*pi,rr=r+v*(tall?.053:.032);
                     return sidePoint(axle-rr*std::cos(a),.353+rr*std::sin(a),k,.009+.011*std::sin(pi*v));
                 });
@@ -186,7 +262,8 @@ struct Coach {
                         return sidePoint(x+dir*(u*(tall?.053:.032)+.021*(1.-v)),blend(skirt(),.353,v),k,.011);
                     });
                 }
-                shell.pole({axle,k*.58,.353},{axle,k*.715,.353},.315,black,16);
+                if(model==Body::Harbor)shell.pole({axle,k*.58,.353},{axle,k*.715,.353},.315,black,16);
+                else shell.box({axle,k*.628,.33},.609,.11,.398,black);
             }
             shell.box({.028,k*.936,skirt()+.027},1.792,.106,.086,tall?trim:paint);
             shell.box({.028,k*.992,skirt()+.043},1.72,.015,.022,tall?alloy:satin);
@@ -194,9 +271,10 @@ struct Coach {
             for(int j=0;j<3;j++){
                 if(coupe && j==1)continue;
                 double x=j==0?-.86:j==1?-.19:.839;
-                skin(shell,1,14,-k,black,[&](double u,double v){
+                motorcoach::skin(shell,1,14,-k,black,[&](double u,double v){
                     double d=x+(j==0?-.284*ease((v-.48)*2.):j==2?-.07*sq(1.-v):.019*(1.-v));
-                    return sidePoint(d+.008*u,blend(skirt()+.102,belt(d)-.004,v),k,.014);
+                    if(model==Body::Harbor)return sidePoint(d+.008*u,blend(skirt()+.102,belt(d)-.004,v),k,.014);
+                    return sidePoint(d+.009*u,blend(skirt()+.102,belt(d)-.004,v),k,.012);
                 });
             }
             for(double x:{-.959,-.046}){
@@ -204,24 +282,81 @@ struct Coach {
                 if(coupe)x=-.68;
                 double z=belt(x)-.125;
                 V p=sidePoint(x,z,k,.006);
-                cushion(shell,p,{.119,.025,.032},trim,8);
-                cushion(shell,p+V(0,.023*k,.008),{.106,.029,.019},satin,8);
+                if(model==Body::Harbor){
+                    cushion(shell,p,{.119,.025,.032},trim,8);
+                    cushion(shell,p+V(0,.023*k,.008),{.106,.029,.019},satin,8);
+                }else{
+                    // A return at each end anchors the pull. The dark
+                    // hand recess is pressed against the door stamping.
+                    motorcoach::skin(shell,6,1,-k,trim,[&](double u,double v){
+                        double r=2.*u-1.;
+                        return sidePoint(x+.114*r,z+(v-.5)*(.049-.028*sq(r)),k,.009);
+                    });
+                    motorcoach::skin(shell,6,3,-k,satin,[&](double u,double v){
+                        double r=2.*u-1.;
+                        return sidePoint(x+.097*r,z+.007+(v-.5)*.027,k,.005+(.029+.009*std::sin(v*pi))*(1.-sq(sq(r))));
+                    });
+                }
             }
             skin(shell,11,1,-k,alloy,[&](double u,double v){
                 return sidePoint(-.78+1.62*u,skirt()+.107+.021*std::sin(pi*u)+.008*v,k,.012);
             });
         }
         shell.box({-.012,0,skirt()+.042},3.946,1.429,.113,black);
-        skin(shell,count,8,1,paint,[&](double u,double v){return deck(at(u),v*2.-1.);});
+        if(model==Body::Harbor)skin(shell,count,8,1,paint,[&](double u,double v){return deck(at(u),v*2.-1.);});
+        else{
+            // Finish the last 54 mm of both deck ends with a rolled
+            // normal. Additional transverse lines around each corner
+            // anchor the headlamp and fender trim.
+            auto top=[&](double x,double t){
+                const V dx=deck(x+.013,t)-deck(x-.013,t),dy=deck(x,t+.017)-deck(x,t-.017);
+                V n=dx.cross(dy).unit();
+                if(std::abs(t)>.999)n=coachNormal(x,belt(x),t>0?1:-1);
+                else if(x==back() || x==nose())n=(n+V(x<0?-1.:1.,.352*t,0)).unit();
+                return Vertex{deck(x,t),n,paint};
+            };
+            constexpr double lines[]={-1.,-.855,-.734,-.492,0.,.492,.734,.855,1.};
+            for(int i=0;i<count;i++)for(int j=0;j<8;j++){
+                // The continuous dark shelf closes this space. Omit
+                // the metal beneath the parcel shelf and dashboard.
+                if(j>=2 && j<6 && xx[i]>endX(-1,0.)+.025 && xx[i+1]<endX(1,0.)-.025)continue;
+                auto a=top(xx[i],lines[j]),b=top(xx[i+1],lines[j]);
+                auto c=top(xx[i+1],lines[j+1]),d=top(xx[i],lines[j+1]);
+                shell.data.insert(shell.data.end(),{a,b,c,a,c,d});
+            }
+            for(int k:{-1,1}){
+                const double x=k>0?nose():back();
+                constexpr double levels[]={0,.127,.292,.507,.722,.831,.927,1.};
+                auto face=[&](int i,int j){
+                    const double f=(i%3)/3.,a=lines[i/3],b=lines[std::min(i/3+1,8)];
+                    const double t=blend(a,b,f),z=blend(skirt(),belt(x)+.055*(1.-t*t),levels[j]);
+                    if(j==7){
+                        auto p=top(x,a),q=top(x,b);
+                        return Vertex{p.pos*(1.-f)+q.pos*f,(p.n*(1.-f)+q.n*f).unit(),paint};
+                    }
+                    V u=endPoint(k,t+.012,z)-endPoint(k,t-.012,z);
+                    V v=endPoint(k,t,z+.012)-endPoint(k,t,z-.012);
+                    V n=u.cross(v).unit()*k;
+                    if(std::abs(t)>.999)n=coachNormal(x,z,t>0?1:-1);
+                    return Vertex{endPoint(k,t,z),n,paint};
+                };
+                for(int i=0;i<24;i++)for(int j=0;j<7;j++){
+                    int p=i+(k<0),q=i+(k>0);
+                    auto a=face(p,j),b=face(q,j),c=face(q,j+1),d=face(p,j+1);
+                    shell.data.insert(shell.data.end(),{a,b,c,a,c,d});
+                }
+            }
+        }
         for(int k:{-1,1}){
             double x=k>0?nose():back();
             // The upper edge meets the eight spans of the deck exactly.
             // Sampling the analytic curve independently left fine gaps
             // near the highly curved rear corners in the chase camera.
-            skin(shell,16,9,k,paint,[&](double u,double v){
+            if(model==Body::Harbor)skin(shell,16,9,k,paint,[&](double u,double v){
                 double t=u*2.-1.;
                 if(v==1.){
-                    const double a=std::floor(t*4.)*.25,b=std::ceil(t*4.)*.25;
+                    constexpr double samples=4.;
+                    const double a=std::floor(t*samples)/samples,b=std::ceil(t*samples)/samples;
                     return (deck(x,a)+deck(x,b))*.5;
                 }
                 return endPoint(k,t,blend(skirt(),belt(x)+.055*(1.-t*t),v));
@@ -241,10 +376,15 @@ struct Coach {
     double endX(int k,double v)const{
         double a=k>0?1.082:(tall?-2.08:-1.79);
         double b=k>0?(tall?.349:.211):(tall?-1.656:-.936);
-        return blend(a,b,v)+k*.047*std::sin(pi*v);
+        if(model==Body::Van){a=k>0?1.395:-2.115;b=k>0?.787:-2.009;}
+        if(model==Body::Trail){a=k>0?.965:-2.094;b=k>0?.512:-1.92;}
+        if(model==Body::Hatch){a=k>0?1.216:-2.058;b=k>0?.272:-1.547;}
+        if(model==Body::Sport){a=k>0?.975:-1.861;b=k>0?.106:-.951;}
+        if(model==Body::Electric){a=k>0?1.382:-2.005;b=k>0?.086:-.926;}
+        return blend(a,b,v)+k*(utility()?.023:.047)*std::sin(pi*v);
     }
     double cabinWidth(int k,double v)const{
-        return blend(k>0?.829:.842,tall?.687:.64,v)+.031*std::sin(pi*v);
+        return blend(k>0?.829:.842,utility()?.793:tall?.687:.64,v)+.031*std::sin(pi*v);
     }
     V wind(int k,double t,double v,double extra=0.)const{
         double y=t*cabinWidth(k,v);
@@ -263,14 +403,15 @@ struct Coach {
         return p;
     }
     void greenhouse(){
-        skin(shell,8,10,1,paint,[&](double u,double t){return roof(u,2.*t-1.);});
+        skin(shell,8,10,1,low()?trim:paint,[&](double u,double t){return roof(u,2.*t-1.);});
         for(int k:{-1,1}){
             auto pane=[&](Mesh& m,double t0,double t1,double v0,double v1,int w,int h,RGB tint){
                 skin(m,w,h,k,tint,[&](double u,double v){return wind(k,blend(t0,t1,u),blend(v0,v1,v));});
             };
             pane(shell,-1,1,0,.057,12,1,black);
             pane(shell,-1,1,.927,1.,12,1,paint);
-            pane(windows,-.93,.93,.057,.927,12,7,glass);
+            if(k<0 && model==Body::Van)pane(shell,-.93,.93,.057,.927,12,7,paint);
+            else pane(windows,-.93,.93,.057,.927,12,7,glass);
             for(int a:{-1,1}){
                 pane(shell,a<0?-1.:.93,a<0?-.93:1.,.057,.927,2,7,paint);
                 skin(shell,1,7,k,black,[&](double u,double v){
@@ -278,20 +419,20 @@ struct Coach {
                 });
             }
             // At the rear, slender amber defroster traces sit behind the glass.
-            if(k<0)for(int i=0;i<7;i++)
+            if(k<0 && model!=Body::Van)for(int i=0;i<7;i++)
                 skin(shell,10,1,k,alloy,[&](double u,double v){
                     return wind(k,-.8+1.6*u,.183+.091*i+.003*v,-.004);
                 });
-            const double endRear=tall?.154:.143;
+            const double endRear=shortTail()?.111:tall?.154:.143;
             auto edge=[&](int col,double v){
                 const double dx=endX(1,v)-endX(-1,v);
                 switch(col){
                     case 0:return endX(-1,v);
                     case 1:return endX(-1,v)+endRear*dx;
-                    case 2:return tall?-1.238:-.711+.159*v;
-                    case 3:return tall?-1.166:-.682+.159*v;
-                    case 4:return -.24-.078*v;
-                    case 5:return -.125-.078*v;
+                    case 2:return tall?-1.238:model==Body::Hatch?-1.055+.127*v:-.711+.159*v;
+                    case 3:return tall?-1.166:model==Body::Hatch?-1.003+.127*v:-.682+.159*v;
+                    case 4:return model==Body::Sport?-.435-.026*v:-.24-.078*v;
+                    case 5:return model==Body::Sport?-.356-.026*v:-.125-.078*v;
                     case 6:return endX(1,v)-.079;
                     default:return endX(1,v);
                 }
@@ -304,6 +445,7 @@ struct Coach {
                         return flank(k,x,v);
                     });
                 };
+                if(model==Body::Van && i<4){strip(shell,0.,1.,paint,6);continue;}
                 strip(shell,0,.076,paint,1);
                 strip(shell,.076,.099,satin,1);
                 strip(shell,.099,.119,trim,1);
@@ -329,17 +471,34 @@ struct Coach {
             for(int j=0;j<16;j++)for(int b=0;b<6;b++){
                 const int a=k>0?j:j+1,c=k>0?j+1:j;
                 const V p=edgePoint(b,a),q=edgePoint(b,c),r=edgePoint(b+1,c),s=edgePoint(b+1,a);
-                if(b)shell.tri(p,q,r,rings[b].color);
-                if(b<5)shell.tri(p,r,s,rings[b].color);
+                if(model==Body::Harbor || b<3){
+                    if(b)shell.tri(p,q,r,rings[b].color);
+                    if(b<5)shell.tri(p,r,s,rings[b].color);
+                }else{
+                    auto point=[&](V pt,int row){
+                        V d=pt-mirror;
+                        const V n=row==6?V(1.,.121*k,0.).unit():V((d.x+.036)*8.,d.y*6.,d.z*19.).unit();
+                        return Vertex{pt,n,rings[b].color};
+                    };
+                    auto l=point(p,b),u=point(q,b),v=point(r,b+1);
+                    shell.data.insert(shell.data.end(),{l,u,v});
+                    if(b<5)shell.data.insert(shell.data.end(),{l,v,point(s,b+1)});
+                }
             }
-            if(tall){
-                skin(shell,9,3,k,alloy,[&](double u,double v){
+            if(tall && model!=Body::Van){
+                if(model==Body::Harbor)skin(shell,9,3,k,alloy,[&](double u,double v){
                     return roof(.054+.89*u,k*(.843+.064*v),.045-.016*std::abs(v-.5));
+                });
+                else skin(shell,9,4,k,alloy,[&](double u,double v){
+                    const double t=2.*v-1.;
+                    return roof(.054+.89*u,k*(.875+.037*t),.052-.038*sq(t));
                 });
                 for(double u:{.093,.86})shell.box(roof(u,k*.873,.018),.132,.066,.053,trim);
             }
         }
-        if(tall){
+        if(model==Body::Van){
+            skin(running,6,1,-1,stop,[&](double u,double v){return wind(-1,.385*u-.1925,.906+.038*v,.009);});
+        }else if(tall || model==Body::Hatch){
             // Curved overhang, with a separate centre stop light below the lip.
             for(int j=0;j<12;j++){
                 auto edgePoint=[&](int i,double u){
@@ -362,10 +521,14 @@ struct Coach {
             shell.pole(wind(-1,-.28,.194,.023),wind(-1,.51,.114,.023),.014,trim,5);
         }else{
             skin(windows,6,8,1,glass,[&](double u,double v){return roof(.266+.541*u,1.42*v-.71,.008);});
-            shell.box({-1.607,0,1.101},.154,.442,.064,trim);
-            running.box({-1.687,0,1.113},.012,.375,.024,stop);
+            if(low()){
+                skin(running,6,1,-1,stop,[&](double u,double v){return wind(-1,.446*u-.223,.835+.042*v,.006);});
+            }else{
+                shell.box({-1.607,0,1.101},.154,.442,.064,trim);
+                running.box({-1.687,0,1.113},.012,.375,.024,stop);
+            }
         }
-        cushion(shell,roof(.13,0,.026),{.097,.023,.058},paint,8);
+        if(model==Body::Harbor)cushion(shell,roof(.13,0,.026),{.097,.023,.058},paint,8);
         for(int k:{-1,1}){
             V a=wind(1,k*.41,.077,.013),b=wind(1,k*.41-.166,.169,.023);
             shell.pole(a,b,.012,trim,5);
@@ -483,7 +646,7 @@ struct Coach {
         }
     }
     void cabin(bool coupe=false){
-        const double h=tall?.155:0.;
+        const double h=cabinRise(model,tall,curbside);
         // Cap the painted sill under the transparent canopy with a dark
         // parcel shelf and dash. Follow its exact lower frame at each end.
         skin(shell,11,8,1,trim,[&](double u,double v){
@@ -496,7 +659,7 @@ struct Coach {
         shell.box({-.802,0,.917+h*.65},.313,1.488,.126,leather);
         for(int k:{-1,1}){
             // Head restraints and rolled seat shoulders frame the front seats.
-            for(int row=0;row<(coupe?1:2);row++){
+            if(model==Body::Harbor)for(int row=0;row<(coupe?1:2);row++){
                 double x=row?-.946:-.231;
                 double y=k*.392;
                 cushion(shell,{x,y,.962+h*.7},{.106,.259,.245},leather,8);

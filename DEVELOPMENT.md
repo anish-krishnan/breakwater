@@ -4,7 +4,7 @@
 
 This prototype uses Unreal Engine 5.9 with the iOS target. The Unity proposal in
 the original plan predates the engine decision. The Mac and iPhone SceneKit
-preview shares the street geometry and driving simulation with Unreal.
+preview still targets the original Harbor. [Fisherman’s Wharf](WHARF.md) is the default Unreal district.
 The full vehicle meshes, animated water, asphalt and glass are in the Unreal build.
 The standalone SceneKit preview uses simple geometry for input and camera tests.
 
@@ -46,7 +46,7 @@ The center readout shows mph, gear and an RPM bar. **Replay** runs a scripted
 lap. **Street** while stopped follows a pedestrian. **Next** cycles through six
 people. **Drive** returns to the car from this spectator camera.
 
-## Harbor Circuit
+## Racing
 
 Stop the car in free drive and tap **Race** or press **F** on Mac. You start
 fourth in the coupe against three computer drivers. Hold the accelerator
@@ -74,6 +74,7 @@ running. If both sides are blocked, move the car to a clear area.
 | Move or strafe | Drag the left stick | WASD |
 | Run | Push the stick to its rim | Hold Shift |
 | Look around | Drag the open scene | Mouse or arrows |
+| Toggle first person at the Wharf | Tap Eyes or Follow | C |
 | Greet someone | Tap Talk | Q |
 | Take or reclaim a car | Tap Steal or Enter beside either door | E |
 
@@ -82,7 +83,16 @@ shows when a person or vehicle is in range. A look drag can cross a button
 without triggering it. Each new press performs one action. Release the stick
 and drag the view to orbit without turning the character.
 
-**Try the blue sedan first.** Exit the orange coupe at the start and move
+**On the Wharf**, tap **Eyes** or press **C** on foot for a first-person
+view. The same movement and look gestures apply. Tap **Follow** or press
+**C** to return. The stop-and-portrait camera remains available from the
+car. Use `-WharfEyes` to start with first person selected for walking.
+
+Look for the unattended sedan on the south side of
+Beach east of Taylor. The other curbside vehicles outside the fleet are
+fixed props. Both streetcars hold at their stops in free drive.
+
+**In the original Harbor**, try the blue sedan first. Exit the orange coupe at the start and move
 diagonally left across the street. The compass points toward a nearby car
 you can take, or back to the last car you drove. Get beside a door. A car
 must be parked, stopped or moving below 1.25 m/s and out of crash recovery.
@@ -101,7 +111,7 @@ Walkers pause, turn and nod. Shoppers keep their place and acknowledge
 you. Replies appear as short captions. Someone who was just startled may
 ask for space. Dialogue is scripted and unvoiced.
 
-The sidewalks, central pier, marked passage and freight yard are walkable.
+Wharf entrances are exterior displays only. In the original Harbor the sidewalks, central pier, marked passage and freight yard are walkable.
 Collision boundaries approximate visible geometry. Look for the LOBBY sign at Azure to enter on foot.
 
 ## Play on a TV
@@ -124,7 +134,7 @@ measure the compressed stream or the TV’s final output. Actual receiver
 resolution, compression and latency vary. See [TV verification](Tests/AppleTV.md) for the package and
 hardware checks. Only the Unreal game contains these features.
 
-## Explore the waterfront
+## Explore the original Harbor waterfront
 
 Use **Drive** for collisions. **Replay** follows a fixed path with contacts
 disabled. **Reset** repairs the vehicles and returns people and props to
@@ -195,7 +205,7 @@ Replay lap with the original `-mcsf=2` launch setting and native scale.
 
 ## Character and environment assets
 
-The six textured adult characters come from [Mint’s CC0 collection](https://mint.gg/free-3d-models/collection/realistic-humans).
+The ten textured adult characters come from [Mint’s CC0 collection](https://mint.gg/free-3d-models/collection/realistic-humans).
 They were fitted to a twelve-joint walking rig. Street follows six walkers.
 Those six and the active crossing pedestrian also have localized facial motion.
 The eyelids close on a different schedule for each person. Nearby incidents
@@ -225,7 +235,8 @@ installed template pack.
 | `./Scripts/unreal.sh check` | Locates the editor, build tools, Metal compiler, iOS engine binaries and iOS SDK. |
 | `./Scripts/unreal.sh build` | Builds the Mac editor module and creates the material graphs. |
 | `./Scripts/unreal.sh` | Builds and runs the Unreal game on Mac. |
-| `./Scripts/unreal.sh benchmark 65` | Runs the automatic replay for 65 seconds, covering just over one lap at full speed. Omit the duration for 20 minutes. |
+| `./Scripts/unreal.sh benchmark 65` | Runs the automatic replay for 65 seconds. Use at least 80 seconds for a full Wharf lap. Omit the duration for 20 minutes. |
+| `./Scripts/unreal.sh harbor` | Starts Unreal with `-OriginalHarbor`. |
 | `./Scripts/unreal.sh ios` | Packages the Unreal game for iPhone using the configured signing identity and provisioning profile. |
 
 The launcher script looks for `/Volumes/SamsungT7Blue/anish/UE_5.9` first and uses
@@ -254,13 +265,18 @@ shadows follow the terrain independently of the car body.
 Each pedestrian uses a speed-matched stride and a two-link knee solution.
 During stance, the foot goal stays fixed on the pavement while the body passes.
 The head counter-rotates against the chest and occasionally glances sideways.
-The 40 moving residents share six textured body meshes. Distant walkers still move
+Harbor uses the original six textured body meshes. The Wharf uses four
+additional adult looks. All ten source models are in the [Mint CC0
+collection](https://mint.gg/free-3d-models/collection/realistic-humans).
+See [Wharf production notes](WHARF.md) for the additional models,
+generation steps and the 13 fixed guest positions. The player, the
+portrait camera and the Harbor cast use the original fits. Distant walkers still move
 each frame. Every walker gets a fresh pose inside 30 m. Farther out, skeleton
 updates run every two to six frames. People outside the view keep their
 last pose while their position advances, with extra room for shadows and pans. The walking
 component carries the hips' sway and rise so Unreal can track that motion
-between frames. The 43 customers in the shops and marina use those
-same characters. Nearby customers shift weight and glance toward companions.
+between frames. The 43 original Harbor customers in the shops and marina use those
+same six characters. Nearby customers shift weight and glance toward companions.
 The close-up meshes subdivide the eye regions along shared edges. A second
 mesh section fits moving corneal caps, irises and blinking lids to the six
 heads. A fitted strip along each mouth adds lip separation, shaded teeth
@@ -393,7 +409,7 @@ On the Mac the street camera also uses shallow depth of field.
 Use a separate signed iPhone
 run to evaluate changes to GPU time and visibility on the mobile renderer.
 After a fresh iOS package, run `python3 Tests/VisualPackage.py` to check
-the cooked materials, vehicle meshes, probe field and all eight lighting files.
+the original district. Include `--wharf --app BuildOutput/iOS/Breakwater.app` for both districts, the signature and packaged assets.
 Add `--log PLAY_LOG` with an Unreal editor or device session to catch runtime
 fallbacks, including a simplified coupe that loses its transparent windows.
 

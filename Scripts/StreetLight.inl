@@ -11,7 +11,7 @@ V carReflectionRay(double x,double y){
     }
     return V(x,y,z).unit();
 }
-void bakeStreet(bool vehicle=false){
+void bakeStreet(bool vehicle=false,bool sf=false){
     auto write=[](const char* name,int width,int height,const std::vector<Light>& pixels){
         std::ofstream out(std::string("Build/Lighting/")+name+".tga",std::ios::binary);
         uint8_t header[18]={0,0,2};
@@ -20,7 +20,7 @@ void bakeStreet(bool vehicle=false){
         out.write(reinterpret_cast<const char*>(pixels.data()),pixels.size()*3);
         if(!out)std::abort();
     };
-    if(!vehicle){
+    if(!vehicle && !sf){
         constexpr int w=2048,h=512;
         std::vector<Light> bed(w*h);
         parallel(w*h,[&](int i){
@@ -32,15 +32,16 @@ void bakeStreet(bool vehicle=false){
     // Hemisphere octahedral projection. Four guard texels on every side
     // keep bilinear and low mip samples inside the same patch of sky.
     constexpr int size=128,columns=16,width=size*columns,height=size*runoff::count/columns;
-    std::ifstream file("Build/T_Sunset.tga",std::ios::binary);
+    std::ifstream file(sf?"Build/Lighting/T_WharfSky.tga":"Build/T_Sunset.tga",std::ios::binary);
     std::vector<uint8_t> sky(3072*1024*3);
     file.seekg(18);file.read(reinterpret_cast<char*>(sky.data()),sky.size());
     if(!file)std::abort();
     std::vector<Light> image(width*height);
     parallel(width*height,[&](int i){
         const int x=i%width,y=i/width;
-        const auto center=route((x/size+columns*(y/size))*runoff::spacing);
-        const V origin(center.x,center.y,vehicle?1.05:.15);
+        const int view=x/size+columns*(y/size);
+        const auto center=sf?wharfPath::capture(view):route(view*runoff::spacing);
+        const V origin(center.x,center.y,(vehicle?1.05:.15)+(sf?wharfGrade(center.x,center.y):0.));
         V result;
         for(double du:{.25,.75})for(double dv:{.25,.75}){
             double a=(x%size+du-64.)/60.,b=(y%size+dv-64.)/60.;
@@ -56,7 +57,7 @@ void bakeStreet(bool vehicle=false){
             float ground=down?-origin.z/d.z:460.f;
             V roadPoint=origin+d*ground;
             double offset=down?lateral(roadPoint.x,roadPoint.y):0.;
-            bool asphalt=down && ground<460.f && std::abs(offset)<6.;
+            bool asphalt=!sf && down && ground<460.f && std::abs(offset)<6.;
             Ray r(origin,d,asphalt?ground:460.f);
             r.trace();
             V light;
@@ -83,7 +84,7 @@ void bakeStreet(bool vehicle=false){
                         V local=bounce(hit,sample);
                         fill=fill+(local-fill)*(.7*falloff(r.dist,75.f));
                     }
-                    light=mul(hit.albedo,fill+V(1.,.78,.49)*(hit.sunlit()*1.45));
+                    light=mul(hit.albedo,fill+(sf?sunColor:V(1.,.78,.49))*(hit.sunlit()*1.45));
                 }
                 light=light+V(.45,.5,.57)*limit(r.dist/440.,0.,.6);
             }
@@ -92,6 +93,6 @@ void bakeStreet(bool vehicle=false){
         // Square-root encoding of linear radiance up to 4.0.
         image[i]={byte(.5*std::sqrt(result.z)),byte(.5*std::sqrt(result.y)),byte(.5*std::sqrt(result.x))};
     });
-    write(vehicle?"T_CarSky":"T_StreetSky",width,height,image);
+    write(sf?(vehicle?"T_WharfCarSky":"T_WharfStreetSky"):(vehicle?"T_CarSky":"T_StreetSky"),width,height,image);
     printf("Baked %d %s\n",runoff::count,vehicle?"vehicle reflection probes":"street hemispheres and drainage field");
 }

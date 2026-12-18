@@ -100,8 +100,15 @@ MOVING_REFLECTIONS = """
 """
 
 
-def street_material(ue, node, link, emit, get, paint, base_roughness, rough_scan, combined, live=False):
+def street_material(ue, node, link, emit, get, paint, base_roughness, rough_scan, combined, live=False, wharf=False):
     def expression(name, kind, x, y, program, **sources):
+        if wharf and name == "Street reflection":
+            program = program.replace("frac((floor(Road.x)+ix)/128.0)*128.0",
+                "(Road.x>=112.0 ? min(127.,floor(Road.x)+ix) : fmod(112.+floor(Road.x)+ix,112.))")
+            program = program.replace("4.76742","(Road.x>=112.0 ? 7.0 : 6.9360)")
+            program = program.replace("Water * Water * 0.67","Water * Water * 0.28")
+        if wharf and name == "Water above the aggregate":
+            program = program.replace("0.530 - feather, 0.614","0.585 - feather, 0.684")
         pins = []
         for key in sources:
             pin = ue.CustomInput()
@@ -143,7 +150,7 @@ def street_material(ue, node, link, emit, get, paint, base_roughness, rough_scan
     """, GradientXY=combined, Water=film, Survey=bed)
     emit(normal, mp.MP_NORMAL)
 
-    atlas = node(ue.MaterialExpressionTextureObject, -290, 2210, texture=get("T_StreetSky"),
+    atlas = node(ue.MaterialExpressionTextureObject, -290, 2210, texture=get("T_WharfStreetSky" if wharf else "T_StreetSky"),
                  sampler_type=ue.MaterialSamplerType.SAMPLERTYPE_MASKS)
     ray = node(ue.MaterialExpressionReflectionVectorWS, -290, 1770)
     moving = {}

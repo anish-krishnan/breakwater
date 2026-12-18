@@ -180,7 +180,11 @@ inline bool overlap(const Body& a,const Body& b,XY& axis,XY& point,double& depth
 }
 } // namespace physics
 
+#include "WharfRoutes.inl"
+#include "WharfSignals.inl"
+
 struct Drive {
+    bool wharf=false;
     #include "Race.inl"
     Pose car=route(0,2.5);
     double speed=0,steer=0,time=0,travel=0,wheel=0,impact=0;
@@ -262,22 +266,58 @@ struct Drive {
         Prop& object=props[propCount];
         object={p,p,r,kg};
         object.halfHeight=halfHeight;
-        object.elevation=groundHeight(p.x,p.y);
+        object.elevation=wharf?wharfGround(p.x,p.y):groundHeight(p.x,p.y);
         return propCount++;
     }
     void reset(bool autoRun=false){
         Drive fresh;
+        fresh.wharf=wharf;
+        if(wharf){
+            fresh.crowdEnabled=true;
+            fresh.car=wharfRoute(0.,1.45);
+            fresh.elevation=wharfGrade(fresh.car.x,fresh.car.y);
+            for(int i=0;i<trafficCount;++i){
+                auto& a=fresh.cars[i];
+                a.pose=wharfTraffic(i,0.,autoRun);
+                if(!autoRun && i!=5){
+                    a.pose.x+=wharfPath::tramShift(a.pose);
+                    a.pose.y-=beachPath::shift(a.pose);
+                }
+                a.velocity=physics::heading(a.pose)*(i==5?0.:8.);
+            }
+            for(int i=0;i<walkerTotal;++i){
+                auto& p=fresh.people[i];
+                p.pose=fresh.personRoute(i,0.);
+                p.velocity=fresh.personVelocity(i);
+                p.active=true;
+            }
+        }
         for(int i=0;i<propCount;i++)fresh.addProp(props[i].home,props[i].radius,props[i].mass,props[i].halfHeight);
         fresh.demo=autoRun;
         fresh.guests.swap(guests);
         *this=std::move(fresh);
     }
-    Pose trafficPose(int i)const{return demo?traffic(i,time):cars[i].pose;}
-    double trafficSpeed(int i)const{
-        return demo?(i%2?12.:10.):cars[i].velocity.dot(physics::heading(cars[i].pose));
+    static Pose wharfTraffic(int i,double seconds,bool replay=true){
+        if(i==5)return {66.83,beachPath::park,pi}; // north curb, clear of F-line
+        const double loop=replay?wharfLength+2.*pi*1.45:wharfLength;
+        double d=(i+1.)*loop/(trafficCount+1.);
+        if(!replay && wharfSignals::inbound(i)){
+            Pose p=wharfRoute(d-10.*seconds,-1.48);
+            p.yaw+=pi;
+            return p;
+        }
+        return wharfRoute(d+10.*seconds,1.45,replay);
     }
-    double trafficWheel(int i)const{return demo?time*trafficSpeed(i)/.353:cars[i].rolling;}
-    double trafficSteer(int i)const{return demo?0.:cars[i].steering;}
+    Pose trafficPose(int i)const{return !demo?cars[i].pose:wharf?wharfTraffic(i,time):traffic(i,time);}
+    double trafficSpeed(int i)const{
+        return demo?(wharf?(i==5?0.:10.):i%2?12.:10.):cars[i].velocity.dot(physics::heading(cars[i].pose));
+    }
+    double trafficWheel(int i)const{return demo?time*trafficSpeed(i)/(wharf?tireRadius(i+1):wheelRadius):cars[i].rolling;}
+    double trafficSteer(int i)const{
+        if(!demo)return cars[i].steering;
+        if(!wharf || i==5)return 0.;
+        return std::remainder(wharfTraffic(i,time+wheelbase/10.).yaw-trafficPose(i).yaw,2.*pi);
+    }
 
 
     #include "People.inl"
@@ -358,7 +398,7 @@ struct Drive {
         const double braking=pedal*speed<0 && v>.08?std::abs(pedal):0.;
         double grip[4],rollingDrag=0.,dragBias=0.;
         for(int i=0;i<4;i++){
-            const auto patch=tirePatch(car,i);
+            const auto patch=tirePatch(car,i,wharf);
             grip[i]=patch.grip*ride.corners[i].load();
             rollingDrag+=.25*patch.drag(v);
             dragBias+=(i%2?1.:-1.)*.25*patch.drag(v);
@@ -530,6 +570,21 @@ struct Drive {
                 collide(index,a,n,physics::at(p.pose)+n*std::min(dx,dy),extent+std::min(dx,dy),-1,&p);
             }
         }
+        if(wharf){
+            // Use the same impulse and damage response as Harbor Circuit.
+            // Two extra quarter points prevent snagging a corner on a slide.
+            const double half=a.lengthRadius-a.widthRadius;
+            for(double fraction:{-1.,1.,-.5,.5,0.}){
+                const XY p=physics::at(a.pose)+f*(half*fraction);
+                const XY delta=p-wharfSurface(p,a.widthRadius-.30,race.active);
+                const double depth=delta.magnitude();
+                if(depth>1.e-6){
+                    const XY n=delta*(1./depth);
+                    collide(index,a,n,p+n*(a.widthRadius-depth),depth);
+                }
+            }
+            return;
+        }
         // Rounded end caps along the chassis allow glancing rail impacts.
         for(double offset:{-1.17,1.17,0.}){
             XY p=physics::at(a.pose)+f*offset;
@@ -591,10 +646,19 @@ struct Drive {
         impact=std::max(0.,impact-3.*step);
         if(demo){
             // Repeatable camera replay, independent of physical contacts.
-            speed=10; travel=time*speed; car=route(travel,2.5);
+            speed=10; travel=time*speed;
+            car=wharf?wharfRoute(travel,1.45,true):route(travel,2.5);
             wheel=travel/wheelRadius;
             gear=2; rpm=speed*30*ratio(gear)/(pi*wheelRadius);
-            steerAngle=std::remainder(route(travel+wheelbase).yaw-car.yaw,2*pi);
+            const Pose ahead=wharf?wharfRoute(travel+wheelbase,1.45,true):route(travel+wheelbase);
+            steerAngle=std::remainder(ahead.yaw-car.yaw,2*pi);
+            if(wharf)settleSuspension();
+            if(wharf)for(int i=0;i<peopleCount();++i){
+                auto& p=people[i];
+                const auto next=personRoute(i,time);
+                p.velocity=(physics::at(next)-physics::at(p.pose))*(1./step);
+                p.pose=next;p.pathTime=p.strideTime=time;
+            }
             yawRate=speed*std::tan(steerAngle)/wheelbase;
             return;
         }

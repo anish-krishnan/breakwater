@@ -172,7 +172,7 @@ inline std::vector<int> patronLooks(){
     return looks;
 }
 inline bool approach(Pose p){return p.y<-105. && driveway(p.x);}
-inline void coconut(Mesh&,Mesh&,double,double,int);
+inline void coconut(Mesh&,Mesh&,double,double,int,bool broadCrown=false);
 namespace promenade {
     inline void fittings(Mesh&);
     inline void bench(Mesh&,double,int);

@@ -11,12 +11,12 @@ editor="$root/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
 project="$PWD/Breakwater.uproject"
 mode="${1:-play}"
 case "$mode" in
-  play|build|ios|check) ;;
+  play|harbor|build|ios|check) ;;
   benchmark)
     seconds="${2:-1200}"
     [[ "$seconds" =~ ^[1-9][0-9]*$ ]] || { echo "Expected duration in seconds" >&2; exit 1; }
     ;;
-  *) echo "Usage: $0 [check|build|play|benchmark [seconds]|ios]" >&2; exit 1 ;;
+  *) echo "Usage: $0 [check|build|play|harbor|benchmark [seconds]|ios]" >&2; exit 1 ;;
 esac
 echo "Unreal Engine: $root"
 if [[ ! -f "$build" || ! -x "$editor" || ! -s "$root/Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll" ]]; then
@@ -52,11 +52,18 @@ else
 fi
 export DOTNET_CLI_HOME="$PWD/BuildOutput/DotNet"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
-bash "$build" BreakwaterEditor Mac Development "-Project=$project" -WaitMutex "-Log=$PWD/BuildOutput/UnrealBuild.log" -NoEngineChanges
+bash "$build" BreakwaterEditor Mac Development "-Project=$project" -NoHotReloadFromIDE -WaitMutex "-Log=$PWD/BuildOutput/UnrealBuild.log" -NoEngineChanges
 run_editor() {
   "$editor" "$project" "-LocalDataCachePath=$cache" "$@"
 }
-run_editor -run=pythonscript "-script=$PWD/Content/Python/build_material.py" -unattended -nop4 -nullrhi
+run_editor "-ExecutePythonScript=$PWD/Content/Python/build_material.py" -unattended -nop4 -RenderOffscreen -nosound "-abslog=$PWD/BuildOutput/WharfMaterials.log"
+if grep -E "LogPython: Error:|Failed to compile Material .*M_Wharf" BuildOutput/WharfMaterials.log; then
+  exit 6
+fi
+for label in Sash Facade Lacquer MarinePaint Metalwork Steam Plumage Prints Warning Footway RunoffSetts Type Fronds Canopy CoastalSky Seas TouringPaint TouringGlass RunoffLive Shopfront SmokeFilm ApartmentGlass; do
+  test -s "Content/Materials/Surfaces/M_Wharf$label.uasset"
+done
+test -s Content/Materials/Surfaces/T_WharfFigures.uasset
 test -s Content/Materials/M_Quay.uasset
 test -s Content/Materials/M_Asphalt.uasset
 test -s Content/Materials/M_Tide.uasset
@@ -64,7 +71,16 @@ test -s Content/Materials/M_Contact.uasset
 if [[ "$mode" == build ]]; then
   exit 0
 elif [[ "$mode" == ios ]]; then
-  bash "$root/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun "-project=$project" -platform=IOS -clientconfig=Development -build -cook -stage -package -archive "-archivedirectory=$PWD/BuildOutput/iOS" -noP4
+  # Archive to an empty directory so stale files cannot invalidate the signature.
+  output="$(mktemp -d "$PWD/BuildOutput/ios-archive.XXXXXX")"
+  bash "$root/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun "-project=$project" -platform=IOS -clientconfig=Development -build -cook -pak -iostore -stage -package -archive "-archivedirectory=$output" -noP4
+  UE_ROOT="$root" python3 Tests/VisualPackage.py --wharf --app "$output/Breakwater.app"
+  mkdir -p BuildOutput/iOS
+  if [[ -d BuildOutput/iOS/Breakwater.app ]]; then
+    mv BuildOutput/iOS/Breakwater.app "$output/previous.app"
+  fi
+  mv "$output/Breakwater.app" BuildOutput/iOS/
+  echo "Verified iOS archive at $PWD/BuildOutput/iOS/Breakwater.app"
 elif [[ "$mode" == benchmark ]]; then
   marker="$(mktemp "$PWD/BuildOutput/benchmark.XXXXXX")"
   trap 'rm -f "$marker"' EXIT
@@ -77,6 +93,8 @@ elif [[ "$mode" == benchmark ]]; then
       printf "Mac replay: %.1f s, %.2f fps, p95 %d ms, %d ticks over 50 ms\n", $2, $3, $4, $5
     }' "$csv"
   echo "$PWD/$csv"
+elif [[ "$mode" == harbor ]]; then
+  run_editor -game -OriginalHarbor -windowed -ResX=1440 -ResY=810 -log
 else
   run_editor -game -windowed -ResX=1440 -ResY=810 -log
 fi

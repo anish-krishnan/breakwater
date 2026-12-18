@@ -37,9 +37,12 @@ private:
         XY origin,delta;
         double z,dz;
         double stop=1.;
+        bool wharf=false,tram=false;
 
         bool clear(double t)const{
             const auto p=origin+delta*t;
+            // Check the exact single-precision position ultimately stored in OrbitShot.
+            if(wharf)return wharfClear(float(p.x),float(p.y),tram);
             if(!open(p))return false;
             // Clear the entrance lintel, pendant and chandelier at steep pitch.
             if(!azure::near(p.x,p.y))return true;
@@ -101,6 +104,8 @@ private:
             if(cut(f,l) && cut(f.right(),w))hit(begin,end,height);
         }
         double cast(const Drive& world,bool walking){
+            wharf=world.wharf;
+            tram=!world.demo && !world.race.active;
             architecture();
             // The sports car is low. A shorter upper box lets the camera
             // see over its hood and wing when walking alongside the door.
@@ -113,7 +118,7 @@ private:
             for(int i=0;i<world.activeTraffic();++i){
                 const auto& c=world.cars[i];
                 const Pose p=world.trafficPose(i);
-                vehicle(p,c.lengthRadius+.21,c.widthRadius+.17,groundHeight(p.x,p.y)+1.91);
+                vehicle(p,c.lengthRadius+.21,c.widthRadius+.17,(wharf?wharfGround(p.x,p.y):groundHeight(p.x,p.y))+1.91);
             }
             for(int i=0;i<world.propCount;++i){
                 const auto& o=world.props[i];
@@ -124,9 +129,11 @@ private:
                                  bench || bollard?1.37:7.;
                 column(physics::at(o.pose),o.clearance()+.145,top);
             }
-            column({-5.5,6.54},.25,6.1);
-            for(double x:{58.15,65.85})for(double y:{-6.6,6.6})column({x,y},.34,7.3);
-            for(double x:{31.68,48.32,71.68,88.32})column({x,-108.72},.23,2.04);
+            if(!wharf){
+                column({-5.5,6.54},.25,6.1);
+                for(double x:{58.15,65.85})for(double y:{-6.6,6.6})column({x,y},.34,7.3);
+                for(double x:{31.68,48.32,71.68,88.32})column({x,-108.72},.23,2.04);
+            }
             for(const XY p:world.guests)column(p,.42,2.04);
             for(int i=0;i<world.peopleCount();++i){
                 const auto p=world.personPose(i);
@@ -136,7 +143,7 @@ private:
         }
     };
 
-    double arm=0.,run=0.;
+    double arm=0.,run=0.,eyeFloor=0.;
     int mode=0;
     OrbitShot frame(const Drive& world,Pose anchor,double floor,double pitch,double lengthM,
                     double offset,double fov,double dt,bool walking){
@@ -156,6 +163,20 @@ private:
         if(next!=mode || arm>allowed)arm=allowed;
         else arm+=(allowed-arm)*(1.-std::exp(-7.5*dt));
         mode=next;
+        // A glancing ray can pass through a narrower chord of a bollard's
+        // clearance circle than the sweep spacing. Check the final lens
+        // after spring extension and retract inside the last clear point.
+        if(world.wharf && !sweep.clear(arm/lengthM)){
+            double blocked=arm,freeArm=std::max(0.,arm-.10);
+            while(freeArm>0. && !sweep.clear(freeArm/lengthM))
+                freeArm=std::max(0.,freeArm-.10);
+            for(int j=0;j<9;++j){
+                const double mid=(freeArm+blocked)*.5;
+                if(sweep.clear(mid/lengthM))freeArm=mid;
+                else blocked=mid;
+            }
+            arm=freeArm;
+        }
         const double scale=arm/lengthM,range=arm*std::cos(pitch);
         const XY eye=origin+delta*scale;
         const double shoulder=offset*scale;
@@ -183,6 +204,8 @@ public:
     // endpoint person excluded. Ground clutter cannot block a greeting.
     static bool clearPath(const Drive& d,XY origin,XY end){
         Sweep ray{origin,end-origin,1.32,0.};
+        ray.wharf=d.wharf;
+        ray.tram=!d.demo && !d.race.active;
         ray.architecture();
         for(int i=0;i<=d.activeTraffic();i++){
             const Pose car=i?d.cars[i-1].pose:d.car;
@@ -192,11 +215,28 @@ public:
             const auto& obj=d.props[i];
             if(!obj.mass || obj.halfHeight>.56)ray.column(physics::at(obj.pose),obj.radius+.055,2.);
         }
-        for(double x:{58.15,65.85})for(double y:{-6.6,6.6})ray.column({x,y},.21,2.);
-        ray.column({-5.5,6.54},.21,2.);
+        if(!d.wharf){
+            for(double x:{58.15,65.85})for(double y:{-6.6,6.6})ray.column({x,y},.21,2.);
+            ray.column({-5.5,6.54},.21,2.);
+        }
         return ray.stop>=.999;
     }
     bool trackingCar()const{return mode==2;}
+    // Handheld viewpoint at the walking capsule. Only filter changes in
+    // ground height. Head rotation stays one-to-one with the look gesture.
+    OrbitShot eyes(const OnFoot& actor,double seconds,double aspect){
+        const double dt=limit(seconds,0.,.25);
+        if(mode!=3 || std::abs(eyeFloor-actor.floorZ)>.4)eyeFloor=actor.floorZ;
+        else eyeFloor+=(actor.floorZ-eyeFloor)*(1.-std::exp(-dt/.089));
+        mode=3;
+        const auto lateral=physics::heading(actor.pose).right();
+        const double sway=.012*actor.weight*std::sin(actor.phase);
+        auto at=physics::at(actor.pose)+lateral*sway;
+        if(actor.atWharf && !wharfClear(at.x,at.y))at=physics::at(actor.pose);
+        const double eye=eyeFloor+1.64+.69*(actor.eyeZ-actor.floorZ-1.64);
+        const double fov=73.+6.*limit((aspect-1.62)/.55,0.,1.);
+        return {{at.x,at.y,eye},actor.pose.yaw,actor.pitch,fov,0.,0.,false};
+    }
     OrbitShot walk(const Drive& d,const OnFoot& actor,double seconds,double aspect=2.18){
         const double dt=limit(seconds,0.,.25);
         const double target=limit((actor.speed-1.72)/2.63,0.,1.);

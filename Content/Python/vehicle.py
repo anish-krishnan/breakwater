@@ -1,5 +1,6 @@
 """Cook the coupe finishes from the installed vehicle maps and street probes."""
 import unreal as ue
+from pathlib import Path
 
 assets = ue.EditorAssetLibrary
 edit = ue.MaterialEditingLibrary
@@ -54,7 +55,7 @@ class Graph:
         ue.log("Breakwater saved " + self.mat.get_name())
 
 
-def reflections(g, sky, masks):
+def reflections(g, sky, masks, wharf=False):
     station = g.node(ue.MaterialExpressionVectorParameter, -1500, 2100,
                      parameter_name="PortStation", default_value=ue.LinearColor(0., 0., 1., 0.))
     atlas = g.node(ue.MaterialExpressionTextureObject, -1500, 2380,
@@ -74,7 +75,7 @@ def reflections(g, sky, masks):
                        parameter_name=key, default_value=ue.LinearColor(0., 0., 0., 0.))
         contacts[key] = param
         contacts[key + "W"] = (param, "A")
-    radiance = g.shader("Street probes and nearby traffic", 3, 3150, """
+    program = """
         float2 along = float2(Route.z, HeadingY);
         float2 rightAxis = float2(-along.y,along.x);
         float across = dot(Ray.xy,rightAxis);
@@ -138,13 +139,27 @@ def reflections(g, sky, masks):
             }
         }
         return 4.0*env;
-    """, Route=station, HeadingY=(station, "A"), Ray=ray, Maps=masks,
+    """
+    if wharf:
+        program = program.replace("frac((floor(Route.x)+ix)/128.0)*128.0",
+            "(Route.x>=112.0 ? min(127.,floor(Route.x)+ix) : frac((floor(Route.x)+ix)/112.0)*112.0)")
+        program = program.replace("4.76742","(Route.x>=112.0 ? 7.0 : 6.9360)")
+        # Reproject before the moving-car intersections, so a passing
+        # vehicle still occludes the reflected windows behind it.
+        recipe = {}
+        exec((Path(__file__).parent/"wharf_glass.py").read_text(),recipe)
+        contacts["Fronts"] = g.node(ue.MaterialExpressionTextureObject,-1500,4830,
+                                    texture=assets.load_asset(folder+"/T_WharfMirror"))
+        contacts["Location"] = pixel
+        reprojection = recipe["BODY"].replace("Reflected","Ray").replace("return max","env = .25*max")
+        program = program.replace("float nearest = 21.0;", "{ float3 OldProbe = env*4.;"+reprojection+"} float nearest = 21.0;")
+    radiance = g.shader("Street probes and nearby traffic", 3, 3150, program, Route=station, HeadingY=(station, "A"), Ray=ray, Maps=masks,
         SkyMap=atlas, LocalCm=local, **contacts)
     return radiance, ray
 
 
-def glazing(sky):
-    name = "M_TouringGlass"
+def glazing(sky, wharf=False):
+    name = "M_WharfTouringGlass" if wharf else "M_TouringGlass"
     if assets.does_asset_exist(folder + "/" + name):
         return
     tools = ue.AssetToolsHelpers.get_asset_tools()
@@ -155,7 +170,7 @@ def glazing(sky):
     maps = g.node(ue.MaterialExpressionConstant3Vector, -1600, 2900,
                   constant=ue.LinearColor(0., .068, 1., 1.))
     surface = g.node(ue.MaterialExpressionTextureCoordinate, -1640, 1300)
-    radiance, ray = reflections(g, sky, maps)
+    radiance, ray = reflections(g, sky, maps, wharf)
     view = g.node(ue.MaterialExpressionCameraVectorWS, -1550, 1100)
     fresnel = g.shader("Laminated glass", 1, 120, """
         float f = 1.-sqrt(saturate(.5+.5*dot(Ray,ToEye)));
@@ -180,18 +195,19 @@ def glazing(sky):
     g.save()
 
 
-def paint():
-    path = folder + "/M_TouringPaint"
-    if not assets.does_asset_exist(folder + "/T_CarSky"):
+def paint(wharf=False):
+    prefix = "Wharf" if wharf else ""
+    path = folder + "/M_" + prefix + "TouringPaint"
+    if not assets.does_asset_exist(folder + "/T_" + prefix + "CarSky"):
         ue.log_warning("Vehicle probe atlas missing, retaining the installed body finish.")
         return
-    sky = assets.load_asset(folder + "/T_CarSky")
+    sky = assets.load_asset(folder + "/T_" + prefix + "CarSky")
     for key, value in {"compression_settings": ue.TextureCompressionSettings.TC_MASKS,
                        "srgb": False, "max_texture_size": 2048, "never_stream": True}.items():
         if sky.get_editor_property(key) != value:
             sky.set_editor_property(key, value)
     assets.save_loaded_asset(sky)
-    glazing(sky)
+    glazing(sky, wharf)
     if assets.does_asset_exist(path):
         return
     # Retain the template's normal map, tint, light mask, brake gain and AO.
@@ -228,7 +244,7 @@ def paint():
     # A dielectric lobe over the lit base, evaluated in the mobile forward
     # pass. Keep native shadowed sun highlights. The probes supply only the
     # district reflection, including the lower hemisphere on the doors.
-    env, ray = reflections(g, sky, masks)
+    env, ray = reflections(g, sky, masks, wharf)
     g.output(mp.MP_EMISSIVE_COLOR, g.shader("Dielectric clear coat", 3, 2300, """
         float edge = 1.0 - sqrt(saturate(0.5 + 0.5*dot(Ray,ToEye)));
         float fresnel = 0.044 + 0.956*edge*edge*edge*edge*edge;
@@ -273,4 +289,6 @@ def tires():
 
 
 paint()
+if assets.does_asset_exist(folder + "/T_WharfCarSky"):
+    paint(True)
 tires()

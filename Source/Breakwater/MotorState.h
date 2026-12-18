@@ -1,10 +1,13 @@
 #pragma once
 #include <cstdint>
+#include "WharfAmbience.h"
 
 namespace bw {
 // Persistent, game-thread-only oscillator and filter histories, one per car.
 struct MotorState {
     static constexpr int rate=48000;
+    static_assert(rate==WharfAmbience::rate);
+    WharfAmbience ambience{};
     double revs=850.,load=0.,speed=0.,slip=0.,gain=0.,cut=0.,thump=0.;
     double cycle=0.,slow=0.,intake=0.,rumble=0.,hiss=0.,low=0.,band=0.,low2=0.,band2=0.;
     std::uint32_t seed=832421;

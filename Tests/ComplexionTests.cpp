@@ -1,4 +1,5 @@
 #include "Complexion.h"
+#include "Wardrobe.h"
 #include <cassert>
 #include <cstdio>
 #include <fstream>
@@ -15,6 +16,42 @@ int main(){
         assert(std::abs(hair.offset+.0099)<.00001);
         assert(hair.update(3.,0.,.002)==.002);
         assert(hair.update(.1,2.,0.)==0.);
+    }
+    for(int id=0;id<wardrobe::castCount;id++){
+        const auto& f=face::cast[id];
+        const auto socket=face::pigment({.11,f.left*.001,(f.zLeft-5.)*.001},id);
+        const auto lip=face::pigment({.11,f.mouthY*.001,f.mouthZ*.001},id);
+        assert(socket.socket>.68 && lip.flush>.91 && lip.oil>.77);
+        std::ifstream file("Content/Crowd/Walker"+std::to_string(id)+".bwc",std::ios::binary);
+        int n,m;
+        file.read((char*)&n,4);file.read((char*)&m,4);
+        assert(file && n>0 && m>0);
+        int flush=0,deep=0,roots=0,sculpted=0;
+        for(int i=0;i<n;i++){
+            V p,normal;
+            file.read((char*)&p,12);file.read((char*)&normal,12);file.ignore(28);
+            assert(file);
+            if(p.z<1.5f)continue;
+            const auto fold=face::relief(p,id);
+            const auto slope=std::hypot(fold.slope.x,fold.slope.y,fold.slope.z);
+            assert(slope<.38 && fold.shade>=.68-.0001 && fold.shade<=1.);
+            if(fold.shade<.98 && slope>.03)++sculpted;
+            if(p.x<0.f)assert(slope==0. && fold.shade==1.);
+            const auto ink=face::pigment(p,id);
+            assert(ink.socket>=0. && ink.socket<=1. && ink.flush>=0. && ink.flush<=1.);
+            assert(ink.oil>=0. && ink.oil<=1.);
+            if(ink.flush>.19)++flush;
+            if(ink.socket>.19)++deep;
+            if((id!=6 && id!=7 && id!=9) || i%2 || p.z<1.574f || wardrobe::locks(p,id).weight<.88)continue;
+            face::Lock lock;
+            if(!face::flyaway(lock,p,normal,id,i))continue;
+            ++roots;
+            for(V q:lock.points)assert(q.z>1.515f && q.z<1.85f);
+        }
+        // Hooded #4 has just seven shaded relief vertices. Others have at least 29.
+        assert(flush>8 && deep>6 && sculpted>=(id==4?7:20));
+        if(id==6 || id==7 || id==9)assert(roots>20 && roots<110);
+        printf("Street head %d: %d cheek/lip, %d contour vertices, %d fine locks\n",id,flush,deep,roots);
     }
     for(int id=0;id<6;id++){
         const auto& f=face::cast[id];

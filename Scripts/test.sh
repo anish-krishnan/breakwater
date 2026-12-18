@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p BuildOutput
 python3 Tests/FrameReportTests.py
+python3 Scripts/check-wharf-type.py
 clang++ -std=c++17 -Wall -Wextra -Werror -ISource/Breakwater Tests/DriveTests.cpp -o BuildOutput/test
 BuildOutput/test
 for path in Tests/*Tests.cpp; do

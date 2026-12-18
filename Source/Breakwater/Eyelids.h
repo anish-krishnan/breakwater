@@ -19,8 +19,8 @@ struct Eyes {
     bool fit(int id,const std::vector<V>& points,const std::vector<int>& tris){
         identity=id;
         const auto& f=cast[id];
-        constexpr double tilt[]={.082,.018,.035,.079,.04,.10};
-        constexpr double width[]={14.3,13.7,14.1,14.7,13.5,14.6};
+        constexpr double tilt[]={.082,.018,.035,.079,.04,.10,.02,.060,.022,.05};
+        constexpr double width[]={14.3,13.7,14.1,14.7,13.5,14.6,14.,15.1,13.5,14.};
         for(int i=0;i<columns*2;i++){
             auto& s=strips[i];
             const double side=i<columns?-1.:1.;
@@ -71,13 +71,23 @@ struct Eyes {
         // Linear reflectance matched to the lid and temple regions in each
         // colour atlas. Darker edges define the lash roots and tear duct.
         const V skin[]={{.61,.418,.33},{.104,.055,.054},{.52,.237,.165},
-                        {.595,.250,.16},{.367,.164,.117},{.723,.458,.351}};
+                        {.595,.250,.16},{.367,.164,.117},{.723,.458,.351},
+                        {.41,.21,.13},{.092,.034,.022},{.72,.37,.269},{.373,.177,.116}};
         const V temple[]={{.673,.478,.389},{.089,.042,.042},{.486,.207,.131},
-                          {.624,.258,.159},{.226,.091,.058},{.456,.236,.162}};
+                          {.624,.258,.159},{.226,.091,.058},{.456,.236,.162},
+                          {.41,.21,.13},{.101,.034,.020},{.646,.295,.201},{.389,.191,.117}};
         const V cheek[]={{.618,.416,.334},{.156,.095,.093},{.58,.286,.223},
-                         {.69,.306,.198},{.418,.183,.139},{.657,.363,.273}};
+                         {.69,.306,.198},{.418,.183,.139},{.657,.363,.273},
+                         {.41,.21,.13},{.077,.032,.023},{.735,.411,.329},{.484,.244,.183}};
         const V tint[]={{.72,.71,.73},{.54,.50,.50},{.72,.63,.54},
-                        {.8,.68,.61},{.60,.59,.62},{.73,.78,.79}};
+                        {.8,.68,.61},{.60,.59,.62},{.73,.78,.79},
+                        {.57,.53,.51},{.353,.306,.287},{.627,.549,.496},{.686,.723,.73}};
+        // Relax the upper lid on the wider street scans. Let it lift
+        // with the brow when the subject notices a sudden approach.
+        const bool deep=identity==4 || identity==5 || identity==7;
+        const double rest=identity==4?.91:identity==5?1.18:identity==7?.83:0.;
+        const double aperture=action.streetLight?rest*(1.-.65*limit(action.brow,0.,1.)):0.;
+        const double irisScale=action.streetLight && deep?.938:1.;
         for(int col=0;col<columns*2;col++){
             const auto& s=strips[col];
             const double side=col<columns?-1.:1.;
@@ -87,15 +97,16 @@ struct Eyes {
             // A lifted cheek pulls up the lower lash line. Follow the iris
             // more closely at the upper lid, returning to a fixed blink seam.
             const double free=width*(1.-action.blink);
+            const double outer=1.+.23*t*side+.047*side;
             const double bottom=s.lower+(meet-.018-s.lower)*action.blink
-                +free*(.15*action.elevation+.43*action.smile);
+                +free*(.15*action.elevation+.43*action.smile+.11*aperture);
             const double top=s.upper+(meet+.018-s.upper)*action.blink
-                +free*(.54*action.elevation-.16*action.smile);
+                +free*(.54*action.elevation-.16*action.smile-aperture*outer);
             const double socket=.72+.28*width;
             const auto under=cheek[identity]*(1.-(identity==5?.55:.17)*std::max(0.,t*side));
             const auto above=temple[identity]*(1.-(identity==5?.43:.11)*std::max(0.,t*side));
             const auto lid=skin[identity]*socket;
-            const double gaze=1.85*action.glance-.48*side;
+            const double gaze=1.85*action.glance-action.vergence*side;
             auto point=[&](int r,double z,double lift,V color,double wet){
                 const double k=limit(z/5.+2.,0.,4.);
                 const int lo=std::min(3,int(k));
@@ -121,8 +132,21 @@ struct Eyes {
                 const double roll=(r<=1 || r>=17)?.14:.74;
                 const V normal=(n*.60+optic*(.88*wet)+fold*(roll*(1.-wet))).unit();
                 emit(col*rows+r,Sample{{(base+raised)*.001,s.y*.001,(s.z+z)*.001},
-                    normal,color,limit(.5+x/40.,.02,.98),limit(.5-vertical/20.,.02,.98),wet});
+                    normal,color,limit(.5+irisScale*x/40.,.02,.98),
+                    limit(.5-irisScale*vertical/20.,.02,.98),wet});
             };
+            // Retain warm, reflected light inside the iris. The exposed
+            // white falls into shadow sooner at the deep corners and
+            // under the upper lid, especially on a downward look.
+            auto grade=tint[identity];
+            if(action.streetLight){
+                const double sclera=life::smooth((std::abs(s.dx-gaze)-3.7)/2.62);
+                const double shadow=.083+(deep?.297:.113)*sclera+
+                    .062*std::max(0.,-action.elevation/2.76);
+                grade=grade*(1.-shadow);
+                const double green=(identity==3 || identity==5 || identity==9)?.094:.021;
+                grade=grade+V(.011,green,green*.74)*(1.-sclera);
+            }
             const double d=.61+.39*width;
             point(0,bottom-4.3*d,0.,under,0);
             point(1,bottom-2.9*d,0.,under*.94,0);
@@ -133,7 +157,7 @@ struct Eyes {
                 const double h=(r-5)*.125,z=bottom+(top-bottom)*h;
                 const double shade=(1.04-.76*life::smooth((h-.47)/.53))*
                     (.36+.64*life::smooth(width*1.72))*(1.-.7*action.blink);
-                auto color=tint[identity]*shade;
+                auto color=grade*shade;
                 if(side*t<-.74)color=color+V(.08,.013,.008)*life::smooth((-side*t-.74)/.26);
                 point(r,z,0.,color,1.);
             }
@@ -142,8 +166,8 @@ struct Eyes {
             point(15,top+.9*d,.58,lid*(makeup+.065),0);
             // The upper lid unrolls into the opening during a blink, keeping
             // the orbital crease anchored near the brow.
-            point(16,top+1.88*d+action.blink*width*2.3,.25,lid*.79,0);
-            point(17,s.upper+3.25*d,0.,above*.75,0);
+            point(16,top+1.88*d+action.blink*width*2.3,.25,lid*(.79+.075*aperture),0);
+            point(17,s.upper+3.25*d,0.,above*(.75-.088*aperture),0);
             point(18,s.upper+4.55*d,0.,above,0);
         }
     }

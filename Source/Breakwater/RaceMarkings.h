@@ -32,3 +32,29 @@ inline Mesh raceMarkings(){
     return m;
 }
 }
+
+namespace bw {
+inline Mesh wharfRaceMarkings(){
+    Mesh m;
+    auto at=[](double distance,double lane){
+        const auto p=wharfRoute(distance,lane);
+        return V(p.x,p.y,.026);
+    };
+    for(int i=0;i<3;i++)for(int j=0;j<18;j++){
+        const double s=.4*(i-1.5),d=.4*(j-9.);
+        m.quad(at(s,d),at(s+.4,d),at(s+.4,d+.4),at(s,d+.4),(i+j)%2?dark:0xfff7e8);
+    }
+    for(double half:{0.,wharfPath::halfLap})
+    for(double start:{wharfPath::wide-wharfPath::shift,wharfPath::halfLap-wharfPath::arc-wharfPath::shift}){
+        for(double lead:{-12.,-6.,0.,6.,12.,18.}){
+            const double s=half+start+lead;
+            for(double d:{-2.89,2.89})for(double edgeSign:{-1.,1.}){
+                const auto a=at(s+.35,d),b=at(s-.85,d+edgeSign*.54);
+                const auto c=at(s-.16,d+edgeSign*.54),e=at(s+1.04,d);
+                if(edgeSign>0)m.quad(e,c,b,a,0xff8127);else m.quad(a,b,c,e,0xff8127);
+            }
+        }
+    }
+    return m;
+}
+}

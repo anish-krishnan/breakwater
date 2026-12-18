@@ -24,7 +24,7 @@ V actorIrradiance(V point,const std::vector<Direction>& directions){
     V lit=V(1.09,1.09,1.09)-blocked*.66+practicals(lights,point,{},true);
     return min3(max3(lit,V(.45,.45,.45)),V(1.54,1.54,1.54));
 }
-void bakeActors(){
+void bakeActors(bool sf=false){
     using Probes=LightProbes;
     std::vector<Direction> directions;
     constexpr int rays=48;
@@ -34,12 +34,12 @@ void bakeActors(){
     }
     std::vector<uint8_t> pixels(3*Probes::cells);
     parallel(Probes::cells,[&](int i){
-        V lit=actorIrradiance(Probes::center(i),directions)*(Probes::white/255.);
+        V lit=actorIrradiance(Probes::center(i,sf),directions)*(Probes::white/255.);
         pixels[i*3]=byte(lit.x);
         pixels[i*3+1]=byte(lit.y);
         pixels[i*3+2]=byte(lit.z);
     });
-    std::ofstream out("Content/Lighting/Actors.bwp",std::ios::binary);
+    std::ofstream out(sf?"Content/Lighting/WharfActors.bwp":"Content/Lighting/Actors.bwp",std::ios::binary);
     for(uint32_t q:{Probes::version,Probes::checksum(pixels.data(),pixels.size())})
         for(int i=3;i>=0;i--)out.put(char(q>>(8*i)));
     out.write(reinterpret_cast<const char*>(pixels.data()),pixels.size());
